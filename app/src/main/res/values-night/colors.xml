@@ -1,42 +1,41 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg_primary">#000000</color>
-    <color name="bg_secondary">#161618</color>
-    <color name="bg_surface">#111113</color>
-    <color name="bg_surface_elevated">#1C1C1E</color>
+    <color name="bg_primary">#0E1117</color>
+    <color name="bg_secondary">#161B24</color>
+    <color name="bg_surface">#141820</color>
+    <color name="bg_surface_elevated">#1E2430</color>
 
-    <color name="glass_card_tint">#E616161A</color>
-    <color name="glass_dialog_tint">#F018181C</color>
-    <color name="glass_toast_tint">#F01C1C20</color>
+    <color name="glass_card_tint">#CC181C24</color>
+    <color name="glass_dialog_tint">#E01A1F28</color>
+    <color name="glass_toast_tint">#E61E2430</color>
 
-    <color name="primary_blue">#0A84FF</color>
-    <color name="primary_blue_pressed">#0066CC</color>
-    <color name="primary_blue_soft">#1A2B45</color>
-    <color name="primary_blue_ring">#264773</color>
+    <color name="primary_blue">#4C9AFF</color>
+    <color name="primary_blue_pressed">#2F80ED</color>
+    <color name="primary_blue_soft">#1E2D47</color>
+    <color name="primary_blue_ring">#304A73</color>
 
-    <color name="text_primary">#FFFFFF</color>
-    <color name="text_secondary">#9CA3AF</color>
-    <color name="text_tertiary">#6B7280</color>
-    <color name="text_on_primary">#0B0F17</color>
+    <color name="text_primary">#F4F6FA</color>
+    <color name="text_secondary">#9BA6B8</color>
+    <color name="text_tertiary">#6F7B8F</color>
+    <color name="text_on_primary">#FFFFFF</color>
 
-    <color name="divider">#242428</color>
-    <color name="chip_unselected_bg">#1C1C1E</color>
-    <color name="keypad_button_bg">#1C1C1E</color>
-    <color name="keypad_button_pressed">#2C2C2E</color>
+    <color name="divider">#282F3D</color>
+    <color name="chip_unselected_bg">#1D222D</color>
+    <color name="keypad_button_bg">#1C212B</color>
+    <color name="keypad_button_pressed">#2A3140</color>
 
-    <!-- ONLY Bottom Tab Bar keeps iOS Blue active indicator -->
-    <color name="nav_bg">#EB18181B</color>
-    <color name="nav_border">#2E2E34</color>
+    <color name="nav_bg">#E6161A22</color>
+    <color name="nav_border">#32FFFFFF</color>
     <color name="nav_shadow">#80000000</color>
-    <color name="nav_active">#0A84FF</color>
-    <color name="nav_inactive">#E5E7EB</color>
+    <color name="nav_active">#4C9AFF</color>
+    <color name="nav_inactive">#C8D0DC</color>
 
-    <color name="call_missed">#FF453A</color>
-    <color name="call_incoming">#30D158</color>
-    <color name="call_outgoing">#9CA3AF</color>
+    <color name="call_missed">#FF5A5F</color>
+    <color name="call_incoming">#34C759</color>
+    <color name="call_outgoing">#4C9AFF</color>
     <color name="danger_red">#FF453A</color>
     <color name="danger_red_pressed">#D92D20</color>
-    <color name="warning_amber">#FF9F0A</color>
-    <color name="frosted_row_bg">#141417</color>
-    <color name="frosted_row_stroke">#26262B</color>
+    <color name="warning_amber">#FFB340</color>
+    <color name="frosted_row_bg">#181C24</color>
+    <color name="frosted_row_stroke">#2C3444</color>
 </resources>
