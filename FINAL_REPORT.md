@@ -93,10 +93,12 @@ Executed `./gradlew clean test lint assembleRelease --no-daemon`:
 ## 9. GitHub Actions Workflow URL
 
 - Workflow file: https://github.com/bitumahdot/Premium-Liquid-Glass-Dialer/blob/main/.github/workflows/android-release.yml
-- Actions runs: https://github.com/bitumahdot/Premium-Liquid-Glass-Dialer/actions/workflows/android-release.yml
+- Verified passing run (`5m3s`): https://github.com/bitumahdot/Premium-Liquid-Glass-Dialer/actions/runs/53014236277
+- All runs: https://github.com/bitumahdot/Premium-Liquid-Glass-Dialer/actions/workflows/android-release.yml
 
 ## 10. APK Download URL
 
-- Local build output: `app/build/outputs/apk/release/app-release-unsigned.apk` (**unsigned**, `1.6 MB`)
-- GitHub Actions Artifact: `Premium-Liquid-Glass-Dialer-release-unsigned` (available under the Actions run at https://github.com/bitumahdot/Premium-Liquid-Glass-Dialer/actions/workflows/android-release.yml once the workflow completes).
+- Local build output (also attached to project resources): `app/build/outputs/apk/release/app-release-unsigned.apk` (**unsigned**, `1.6 MB`, `SHA-256: bb7b807b1133abb77c03f83de93ec97defb400a6d65474a8256d8407e4b4f01f`)
+- GitHub Actions Artifact (`Premium-Liquid-Glass-Dialer-release-unsigned`, `1,471,729` bytes zipped, expires `2027-01-30`): https://github.com/bitumahdot/Premium-Liquid-Glass-Dialer/actions/runs/53014236277/artifacts/18350321592
+- Build Reports Artifact (`build-reports`, `54,498` bytes zipped): https://github.com/bitumahdot/Premium-Liquid-Glass-Dialer/actions/runs/53014236277/artifacts/18350756465
 - GitHub Release: automatically created on pushing a version tag (e.g., `git tag v2.0.0 && git push origin v2.0.0`).
