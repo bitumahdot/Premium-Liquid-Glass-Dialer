@@ -24,9 +24,11 @@ import com.my.dialer.data.DialerFormatter
 import com.my.dialer.data.DialerPreferences
 import com.my.dialer.data.DialerTab
 import com.my.dialer.data.ThemeMode
+import com.my.dialer.telecom.CallNotificationManager
 import com.my.dialer.telecom.CallPlacementResult
 import com.my.dialer.telecom.CustomRingtonePlayer
 import com.my.dialer.telecom.DialerInCallService
+import com.my.dialer.telecom.FloatingCallPopupManager
 import com.my.dialer.telecom.TelecomHelper
 import com.my.dialer.ui.screens.MainDialerScaffold
 import com.my.dialer.ui.theme.PremiumDialerTheme
@@ -151,7 +153,11 @@ class DialerAppActivity : ComponentActivity() {
                     onRequestPermissions = ::requestEssentialPermissions,
                     onRequestDefaultDialer = ::requestDefaultDialer,
                     onOpenOverlayPermission = ::openOverlaySettings,
-                    onOpenUsageAccess = ::openUsageAccessSettings,
+                    onOpenFullScreenIntentSettings = ::openFullScreenIntentSettings,
+                    onOpenNotificationSettings = ::openNotificationSettings,
+                    onTestFloatingPopup = ::previewFloatingPopup,
+                    onTestHeadsUpBanner = ::previewHeadsUpBanner,
+                    onReturnToActiveCall = ::returnToActiveCall,
                     onInitiateCall = { name, phone, photoUri -> initiateCall(name, phone, photoUri) },
                     onConfirmCallNow = { _, phone, _ -> executeCall(phone) },
                     onCallVoicemail = ::callVoicemail,
@@ -294,10 +300,68 @@ class DialerAppActivity : ComponentActivity() {
         }.onFailure { viewModel.showToast("Unable to open overlay settings") }
     }
 
-    private fun openUsageAccessSettings() {
+    private fun openFullScreenIntentSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            runCatching {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                        Uri.parse("package:$packageName")
+                    )
+                )
+            }.onFailure { openNotificationSettings() }
+        } else {
+            openNotificationSettings()
+        }
+    }
+
+    private fun openNotificationSettings() {
         runCatching {
-            startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-        }.onFailure { viewModel.showToast("Unable to open usage access settings") }
+            val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            }
+            startActivity(intent)
+        }.onFailure {
+            runCatching {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            }
+        }
+    }
+
+    private fun previewFloatingPopup() {
+        if (!FloatingCallPopupManager.canShowOverlay(this)) {
+            viewModel.showToast("Allow 'Display over other apps' first")
+            openOverlaySettings()
+            return
+        }
+        val ok = FloatingCallPopupManager.showPreview(this, viewModel.uiState.value.profileName.ifBlank { "Liquid Glass Call" })
+        viewModel.showToast(if (ok) "Floating call popup preview shown" else "Unable to show popup overlay")
+    }
+
+    private fun previewHeadsUpBanner() {
+        if (!CallNotificationManager.canPostNotifications(this)) {
+            viewModel.showToast("Allow Notifications first to see call banners")
+            openNotificationSettings()
+            return
+        }
+        val ok = CallNotificationManager.showPreviewBanner(this, viewModel.uiState.value.profileName.ifBlank { "Liquid Glass Call" })
+        viewModel.showToast(if (ok) "Heads-up banner posted (check top edge)" else "Unable to post banner notification")
+    }
+
+    private fun returnToActiveCall() {
+        val snap = DialerInCallService.activeCall.value ?: return
+        runCatching {
+            startActivity(
+                Intent(this, IncomingCallActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    putExtra(IncomingCallActivity.EXTRA_NAME, snap.name)
+                    putExtra(IncomingCallActivity.EXTRA_PHONE, snap.phone)
+                    putExtra(IncomingCallActivity.EXTRA_PHOTO_URI, snap.photoUri)
+                    putExtra(IncomingCallActivity.EXTRA_MODE, if (snap.isIncoming && !snap.isActive) IncomingCallActivity.MODE_INCOMING else IncomingCallActivity.MODE_OUTGOING)
+                    putExtra(IncomingCallActivity.EXTRA_FROM_TELECOM, true)
+                }
+            )
+        }
     }
 
     private fun openSystemRingtonePicker() {

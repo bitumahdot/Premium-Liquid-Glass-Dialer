@@ -2,121 +2,175 @@ package com.my.dialer.ui.theme
 
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import dev.chrisbanes.haze.blur.HazeBlurStyle
-import dev.chrisbanes.haze.glass.GlassStyle
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.shadow.InnerShadow
+import com.kyant.backdrop.shadow.Shadow
+import com.kyant.shapes.Capsule
 
 /**
- * Reusable Haze 2.2.0 Liquid Glass & Blur styles.
- * Styles are remembered so modifier nodes reuse renderers without frame-by-frame allocations.
+ * Reusable Kyant0/AndroidLiquidGlass (Backdrop 2.0.2) modifier presets.
+ *
+ * CRITICAL RULE (prevents recursive layer crash!):
+ * The provided `backdrop` MUST come from a sibling `Modifier.layerBackdrop(...)` node,
+ * NEVER an ancestor wrapping the composable using these modifiers.
  */
 object DialerGlassStyles {
 
     @Composable
-    fun rememberFloatingBarGlass(palette: DialerGlassPalette): GlassStyle = remember(palette.isDark) {
-        GlassStyle.regular.then {
-            shape(RoundedCornerShape(32.dp))
-            backgroundColor(
-                if (palette.isDark) Color(0x9E161B25) else Color(0xBBFFFFFF)
+    fun Modifier.liquidGlassSurface(
+        backdrop: Backdrop,
+        palette: DialerGlassPalette = LocalDialerGlass.current,
+        shape: Shape = RoundedCornerShape(24.dp),
+        blurRadius: Dp = 10.dp,
+        lensHeight: Dp = 14.dp,
+        lensAmount: Dp = 20.dp,
+        tintColor: Color = Color.Unspecified,
+        surfaceColor: Color = palette.surfaceGlass,
+        shadowRadius: Dp = 14.dp,
+        chromaticAberration: Boolean = true,
+        innerShadowAlpha: Float = 0.08f
+    ): Modifier = this.drawBackdrop(
+        backdrop = backdrop,
+        shape = { shape },
+        effects = {
+            vibrancy()
+            blur(blurRadius.toPx())
+            lens(
+                refractionHeight = lensHeight.toPx(),
+                refractionAmount = lensAmount.toPx(),
+                depthEffect = true,
+                chromaticAberration = chromaticAberration
             )
-            tint(
-                if (palette.isDark) Color(0x14FFFFFF) else Color(0x12007AFF)
+        },
+        highlight = {
+            Highlight.Default.copy(
+                width = 0.85.dp,
+                alpha = if (palette.isDark) 0.72f else 0.94f
             )
-            edgeOutline(
-                color = if (palette.isDark) Color(0x47FFFFFF) else Color(0xCCFFFFFF),
-                width = 1.dp
-            )
-            specularIntensity(if (palette.isDark) 0.55f else 0.72f)
-            ambientResponse(0.8f)
-            lightPosition(Alignment.TopStart)
-            edgeShadow(if (palette.isDark) Color(0x55000000) else Color(0x1A0F172A))
-        }
-    }
-
-    @Composable
-    fun rememberSurfaceGlass(
-        palette: DialerGlassPalette,
-        cornerRadius: Dp = 24.dp,
-        tintOverride: Color = Color.Unspecified
-    ): GlassStyle = remember(palette.isDark, cornerRadius, tintOverride) {
-        GlassStyle.regular.then {
-            shape(RoundedCornerShape(cornerRadius))
-            backgroundColor(
-                if (palette.isDark) Color(0x96181E2A) else Color(0xB8FFFFFF)
-            )
-            if (tintOverride != Color.Unspecified) {
-                tint(tintOverride)
-            } else {
-                tint(if (palette.isDark) Color(0x0EFFFFFF) else Color(0x0CFFFFFF))
-            }
-            edgeOutline(
-                color = if (palette.isDark) Color(0x3DFFFFFF) else Color(0xD9FFFFFF),
-                width = 1.dp
-            )
-            specularIntensity(if (palette.isDark) 0.42f else 0.58f)
-            lightPosition(Alignment.TopStart)
-            edgeShadow(if (palette.isDark) Color(0x3D000000) else Color(0x140F172A))
-        }
-    }
-
-    @Composable
-    fun rememberKeypadGlass(palette: DialerGlassPalette): GlassStyle = remember(palette.isDark) {
-        GlassStyle.regular.then {
-            shape(RoundedCornerShape(percent = 50))
-            backgroundColor(
-                if (palette.isDark) Color(0x8E1D2331) else Color(0xB8FFFFFF)
-            )
-            tint(if (palette.isDark) Color(0x12FFFFFF) else Color(0x10FFFFFF))
-            edgeOutline(
-                color = if (palette.isDark) Color(0x3BFFFFFF) else Color(0xE0FFFFFF),
-                width = 1.dp
-            )
-            specularIntensity(if (palette.isDark) 0.45f else 0.65f)
-            lightPosition(Alignment.TopStart)
-            pressed {
-                scale(0.94f)
-                lightingIntensity(1.35f)
-                whitePointDelta(if (palette.isDark) 0.08f else 0.04f)
-            }
-        }
-    }
-
-    @Composable
-    fun rememberCallOverlayGlass(
-        tintColor: Color = Color(0x1FFFFFFF),
-        cornerRadius: Dp = 28.dp
-    ): GlassStyle = remember(tintColor, cornerRadius) {
-        GlassStyle.regular.then {
-            shape(RoundedCornerShape(cornerRadius))
-            backgroundColor(Color(0x6E121620))
-            tint(tintColor)
-            edgeOutline(
-                color = Color(0x52FFFFFF),
-                width = 1.dp
-            )
-            specularIntensity(0.70f)
-            lightPosition(Alignment.TopStart)
-            edgeShadow(Color(0x4D000000))
-            pressed {
-                scale(0.95f)
-                lightingIntensity(1.3f)
-            }
-        }
-    }
-
-    @Composable
-    fun rememberFrostedBlur(palette: DialerGlassPalette, radius: Dp = 20.dp): HazeBlurStyle =
-        remember(palette.isDark, radius) {
-            HazeBlurStyle {
-                blurRadius(radius)
-                backgroundColor(
-                    if (palette.isDark) Color(0xB5141923) else Color(0xCCFFFFFF)
+        },
+        shadow = {
+            if (shadowRadius > 0.dp) {
+                Shadow(
+                    radius = shadowRadius,
+                    color = Color.Black.copy(alpha = if (palette.isDark) 0.34f else 0.11f)
                 )
-                noiseFactor(if (palette.isDark) 0.02f else 0.015f)
+            } else null
+        },
+        innerShadow = {
+            if (innerShadowAlpha > 0f) {
+                InnerShadow(
+                    radius = 8.dp,
+                    color = Color.White.copy(alpha = if (palette.isDark) innerShadowAlpha else innerShadowAlpha * 1.6f),
+                    alpha = 1f
+                )
+            } else null
+        },
+        onDrawSurface = {
+            if (tintColor.isSpecified) {
+                drawRect(tintColor, blendMode = BlendMode.Hue)
+                drawRect(tintColor.copy(alpha = 0.32f))
             }
+            drawRect(surfaceColor)
         }
+    )
+
+    @Composable
+    fun Modifier.liquidGlassCircle(
+        backdrop: Backdrop,
+        palette: DialerGlassPalette = LocalDialerGlass.current,
+        surfaceColor: Color = palette.surfaceGlassElevated,
+        tintColor: Color = Color.Unspecified,
+        blurRadius: Dp = 6.dp,
+        lensHeight: Dp = 12.dp,
+        lensAmount: Dp = 20.dp,
+        shadowRadius: Dp = 10.dp
+    ): Modifier = liquidGlassSurface(
+        backdrop = backdrop,
+        palette = palette,
+        shape = Capsule(),
+        blurRadius = blurRadius,
+        lensHeight = lensHeight,
+        lensAmount = lensAmount,
+        tintColor = tintColor,
+        surfaceColor = surfaceColor,
+        shadowRadius = shadowRadius,
+        chromaticAberration = true,
+        innerShadowAlpha = 0.10f
+    )
+
+    @Composable
+    fun Modifier.liquidGlassCallSurface(
+        backdrop: Backdrop,
+        shape: Shape,
+        tintColor: Color = Color.Unspecified,
+        surfaceColor: Color = Color(0x52121928),
+        blurRadius: Dp = 12.dp,
+        lensHeight: Dp = 16.dp,
+        lensAmount: Dp = 24.dp,
+        shadowRadius: Dp = 18.dp
+    ): Modifier = this.drawBackdrop(
+        backdrop = backdrop,
+        shape = { shape },
+        effects = {
+            vibrancy()
+            blur(blurRadius.toPx())
+            lens(
+                refractionHeight = lensHeight.toPx(),
+                refractionAmount = lensAmount.toPx(),
+                depthEffect = true,
+                chromaticAberration = true
+            )
+        },
+        highlight = {
+            Highlight.Default.copy(width = 0.9.dp, alpha = 0.85f)
+        },
+        shadow = {
+            Shadow(
+                radius = shadowRadius,
+                color = Color.Black.copy(alpha = 0.42f)
+            )
+        },
+        innerShadow = {
+            InnerShadow(
+                radius = 10.dp,
+                color = Color.White.copy(alpha = 0.12f)
+            )
+        },
+        onDrawSurface = {
+            if (tintColor.isSpecified) {
+                drawRect(tintColor)
+            }
+            drawRect(surfaceColor)
+        }
+    )
+
+    @Composable
+    fun Modifier.liquidGlassModal(
+        backdrop: Backdrop,
+        palette: DialerGlassPalette = LocalDialerGlass.current,
+        cornerRadius: Dp = 30.dp
+    ): Modifier = liquidGlassSurface(
+        backdrop = backdrop,
+        palette = palette,
+        shape = RoundedCornerShape(cornerRadius),
+        blurRadius = 18.dp,
+        lensHeight = 18.dp,
+        lensAmount = 26.dp,
+        surfaceColor = palette.surfaceGlassStrong,
+        shadowRadius = 26.dp,
+        chromaticAberration = true,
+        innerShadowAlpha = 0.14f
+    )
 }

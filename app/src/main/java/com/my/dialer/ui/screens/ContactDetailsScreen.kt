@@ -43,13 +43,13 @@ import com.my.dialer.ui.components.LiquidGlassPanel
 import com.my.dialer.ui.components.PillActionButton
 import com.my.dialer.ui.theme.LocalDialerGlass
 import com.my.dialer.ui.viewmodel.DialerUiState
-import dev.chrisbanes.haze.HazeState
+import com.kyant.backdrop.Backdrop
 
 @Composable
 fun ContactDetailsScreen(
     target: ContactDetailTarget,
     state: DialerUiState,
-    hazeState: HazeState,
+    backdrop: Backdrop,
     onBack: () -> Unit,
     onCall: (name: String, phone: String, photoUri: String?) -> Unit,
     onMessage: (String) -> Unit,
@@ -85,13 +85,13 @@ fun ContactDetailsScreen(
                 LiquidGlassIconButton(
                     iconRes = R.drawable.ic_arrow_back,
                     contentDescription = "Back",
-                    hazeState = hazeState,
+                    backdrop = backdrop,
                     onClick = onBack
                 )
                 LiquidGlassIconButton(
                     iconRes = if (matchingContactId != null) R.drawable.ic_edit else R.drawable.ic_person_add,
                     contentDescription = if (matchingContactId != null) "Edit contact" else "Save contact",
-                    hazeState = hazeState,
+                    backdrop = backdrop,
                     onClick = {
                         if (matchingContactId != null) onEditSystemContact(matchingContactId)
                         else onAddContact(target.phone)
@@ -101,7 +101,7 @@ fun ContactDetailsScreen(
         }
 
         item {
-            LiquidGlassPanel(hazeState = hazeState, cornerRadius = 30.dp) {
+            LiquidGlassPanel(backdrop = backdrop, cornerRadius = 30.dp) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()

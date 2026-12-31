@@ -53,14 +53,18 @@ import com.my.dialer.ui.components.LiquidGlassIconButton
 import com.my.dialer.ui.components.PermissionRationaleCard
 import com.my.dialer.ui.components.PillActionButton
 import com.my.dialer.ui.components.ScreenHeader
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.graphics.graphicsLayer
 import com.my.dialer.ui.theme.LocalDialerGlass
 import com.my.dialer.ui.viewmodel.DialerUiState
-import dev.chrisbanes.haze.HazeState
+import com.kyant.backdrop.Backdrop
 
 @Composable
 fun RecentsScreen(
     state: DialerUiState,
-    hazeState: HazeState,
+    backdrop: Backdrop,
     onSelectFilter: (RecentsFilter) -> Unit,
     onRequestPermission: () -> Unit,
     onOpenSearch: () -> Unit,
@@ -82,7 +86,7 @@ fun RecentsScreen(
     Column(modifier = modifier.fillMaxSize()) {
         ScreenHeader(
             title = "Recents",
-            hazeState = hazeState,
+            backdrop = backdrop,
             secondaryActionIcon = if (state.callLog.isNotEmpty()) R.drawable.ic_more_vert else null,
             secondaryContentDescription = "Clear call history",
             onSecondaryClick = { showClearConfirm = true },
@@ -91,7 +95,7 @@ fun RecentsScreen(
             onTrailingClick = onOpenSearch
         )
 
-        // Filter pill strip
+        // Animated filter pill strip
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -109,9 +113,18 @@ fun RecentsScreen(
                     if (selected) Color.White else palette.textPrimary,
                     label = "chipFg"
                 )
+                val chipScale by animateFloatAsState(
+                    targetValue = if (selected) 1.04f else 1f,
+                    animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+                    label = "chipScale"
+                )
                 Box(
                     modifier = Modifier
                         .height(36.dp)
+                        .graphicsLayer {
+                            scaleX = chipScale
+                            scaleY = chipScale
+                        }
                         .clip(RoundedCornerShape(20.dp))
                         .background(bgColor)
                         .then(
@@ -292,7 +305,6 @@ fun RecentsScreen(
             subtitle = call.phone,
             photoUri = call.photoUri,
             initial = call.initial(),
-            hazeState = hazeState,
             onDismiss = { selectedMenuCall = null },
             actions = listOf(
                 GlassMenuAction("Call back", R.drawable.ic_phone, accentColor = palette.accentBlue) {
@@ -323,7 +335,6 @@ fun RecentsScreen(
     if (showClearConfirm) {
         GlassDialogFrame(
             title = "Clear call history?",
-            hazeState = hazeState,
             onDismiss = { showClearConfirm = false }
         ) {
             Text(

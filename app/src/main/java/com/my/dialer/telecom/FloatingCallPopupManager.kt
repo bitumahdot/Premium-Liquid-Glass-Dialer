@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.util.Log
 import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -27,9 +28,15 @@ import java.util.concurrent.Executors
 
 /**
  * Floating heads-up incoming call overlay banner using WindowManager.
- * Uses bounded ImageLoader (no static bitmap leaks) and zero legacy LiquidGlass AAR dependency.
+ * Fixes:
+ * - Synchronous attach on main thread so DialerInCallService knows whether overlay truly succeeded
+ *   before silencing the system heads-up banner notification.
+ * - Removed FLAG_LAYOUT_NO_LIMITS (caused off-screen/cutout clipping on OEM ROMs) and added FLAG_NOT_TOUCH_MODAL.
+ * - Reveal safety watchdog prevents popup from ever getting stuck at alpha=0.
+ * - Added showPreview() for live testing from Settings.
  */
 object FloatingCallPopupManager {
+    private const val TAG = "FloatingCallPopup"
     private val mainHandler = Handler(Looper.getMainLooper())
     private val bgExecutor = Executors.newSingleThreadExecutor()
     private val actionAnimController = PopupActionAnimationController()
@@ -37,8 +44,11 @@ object FloatingCallPopupManager {
     private var windowManager: WindowManager? = null
     private var popupView: View? = null
     private var attachedSessionId: Long = 0L
+    private var isPreviewMode: Boolean = false
     private var currentTitle: String = ""
     private var takeoverWatchdog: Runnable? = null
+    private var revealWatchdog: Runnable? = null
+    private var previewTimeout: Runnable? = null
     private val tmpScreenLoc = IntArray(2)
 
     @Volatile var isShowing: Boolean = false
@@ -65,9 +75,13 @@ object FloatingCallPopupManager {
         return rect
     }
 
-    private fun cancelWatchdog() {
+    private fun cancelWatchdogs() {
         takeoverWatchdog?.let { mainHandler.removeCallbacks(it) }
         takeoverWatchdog = null
+        revealWatchdog?.let { mainHandler.removeCallbacks(it) }
+        revealWatchdog = null
+        previewTimeout?.let { mainHandler.removeCallbacks(it) }
+        previewTimeout = null
     }
 
     private fun measureStatusBarHeight(c: Context, root: View? = null): Int {
@@ -99,8 +113,11 @@ object FloatingCallPopupManager {
 
     fun show(c: Context, sessionId: Long, name: String, number: String, photoUri: String?): Boolean {
         val st = CallPresentationCoordinator.state
-        if (!canShowOverlay(c) ||
-            IncomingCallActivity.isUiVisible ||
+        if (!canShowOverlay(c)) {
+            Log.w(TAG, "Overlay permission missing; falling back to heads-up banner")
+            return false
+        }
+        if (IncomingCallActivity.isUiVisible ||
             DialerInCallService.isDeviceLockedOrScreenOff(c) ||
             !DialerInCallService.isIncomingRingingActive() ||
             st == CallUiState.POPUP_EXPANDING_TO_FULLSCREEN ||
@@ -109,13 +126,14 @@ object FloatingCallPopupManager {
             st == CallUiState.ONGOING_CALL ||
             CallPresentationCoordinator.isActionOrExitInProgress()
         ) {
+            Log.d(TAG, "Popup suppressed by state=$st, locked=${DialerInCallService.isDeviceLockedOrScreenOff(c)}, uiVisible=${IncomingCallActivity.isUiVisible}")
             return false
         }
 
         val formattedNum = if (number.isNotBlank()) DialerFormatter.formatForDisplay(number) else "Incoming Call"
         val title = if (name.isNotBlank() && name != number) name else formattedNum
 
-        if (isShowing && popupView != null && attachedSessionId == sessionId) {
+        if (isShowing && !isPreviewMode && popupView != null && attachedSessionId == sessionId) {
             mainHandler.post {
                 val v = popupView ?: return@post
                 if (attachedSessionId == sessionId && currentTitle != title) {
@@ -128,19 +146,48 @@ object FloatingCallPopupManager {
 
         val gen = ++showGeneration
         CallPresentationCoordinator.transitionTo(CallUiState.INCOMING_POPUP_ENTERING, sessionId)
-        mainHandler.post {
-            if (gen != showGeneration ||
-                sessionId != CallPresentationCoordinator.activeSessionId ||
-                CallPresentationCoordinator.state != CallUiState.INCOMING_POPUP_ENTERING ||
-                IncomingCallActivity.isUiVisible ||
-                DialerInCallService.isDeviceLockedOrScreenOff(c) ||
-                !DialerInCallService.isIncomingRingingActive()
-            ) {
-                return@post
+
+        return if (Looper.myLooper() == Looper.getMainLooper()) {
+            attachPopupInternal(c, sessionId, name, number, photoUri, preview = false)
+        } else {
+            var attached = false
+            mainHandler.post {
+                if (gen == showGeneration &&
+                    sessionId == CallPresentationCoordinator.activeSessionId &&
+                    !IncomingCallActivity.isUiVisible &&
+                    !DialerInCallService.isDeviceLockedOrScreenOff(c) &&
+                    DialerInCallService.isIncomingRingingActive()
+                ) {
+                    attached = attachPopupInternal(c, sessionId, name, number, photoUri, preview = false)
+                    if (!attached) {
+                        DialerInCallService.fallbackToHeadsUpBanner(c)
+                    }
+                }
             }
-            attachPopupInternal(c, sessionId, name, number, photoUri)
+            true
         }
-        return true
+    }
+
+    /**
+     * Shows a live floating Liquid Glass incoming call popup preview so users can verify
+     * display-over-other-apps overlay rendering and animations without placing a real call.
+     */
+    fun showPreview(
+        c: Context,
+        name: String = "Liquid Glass Call",
+        number: String = "+91 98765 43210"
+    ): Boolean {
+        if (!canShowOverlay(c)) return false
+        showGeneration++
+        val showBlock = {
+            attachPopupInternal(c, sessionId = -1L, name = name, number = number, photoUri = null, preview = true)
+        }
+        return if (Looper.myLooper() == Looper.getMainLooper()) {
+            showBlock()
+        } else {
+            mainHandler.post { showBlock() }
+            true
+        }
     }
 
     private fun attachPopupInternal(
@@ -148,13 +195,14 @@ object FloatingCallPopupManager {
         sessionId: Long,
         name: String,
         number: String,
-        photoUri: String?
+        photoUri: String?,
+        preview: Boolean
     ): Boolean {
         if (popupView != null) detachImmediateInternal()
         val formattedNum = if (number.isNotBlank()) DialerFormatter.formatForDisplay(number) else "Incoming Call"
         val title = if (name.isNotBlank() && name != number) name else formattedNum
 
-        return runCatching {
+        return try {
             val appCtx = c.applicationContext
             val wm = appCtx.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return false
             val density = appCtx.resources.displayMetrics.density
@@ -181,7 +229,7 @@ object FloatingCallPopupManager {
             blueMorphOverlay?.alpha = 0f
 
             currentTitle = title
-            callerNameTv?.text = title
+            callerNameTv?.text = if (preview) "$title (Preview)" else title
             val ch = title.trim().firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "?"
             tvInit?.text = ch
             tvInit?.visibility = View.VISIBLE
@@ -220,14 +268,20 @@ object FloatingCallPopupManager {
             actionHandled = false
             pendingTakeoverToken = 0L
             exitAnimRunning = false
+            isPreviewMode = preview
 
             val lockCheck = { actionHandled || exitAnimRunning }
-            actionAnimController.attachTactilePress(floatBody, 0.988f, lockCheck)
-            actionAnimController.attachTactilePress(btnAnswer, 0.945f, lockCheck)
-            actionAnimController.attachTactilePress(btnDecline, 0.945f, lockCheck)
+            actionAnimController.attachTactilePress(floatBody, 0.985f, lockCheck)
+            actionAnimController.attachTactilePress(btnAnswer, 0.94f, lockCheck)
+            actionAnimController.attachTactilePress(btnDecline, 0.94f, lockCheck)
 
             floatBody?.setOnClickListener {
                 if (actionHandled || exitAnimRunning) return@setOnClickListener
+                if (preview) {
+                    actionHandled = true
+                    startVisibleExitAnimation(ExitKind.EXTERNAL)
+                    return@setOnClickListener
+                }
                 val token = CallPresentationCoordinator.beginPopupExpand()
                 if (token == 0L) return@setOnClickListener
 
@@ -269,7 +323,8 @@ object FloatingCallPopupManager {
                             putExtra(IncomingCallActivity.EXTRA_TRANSITION_TOKEN, token)
                         }
                     )
-                }.onFailure {
+                }.onFailure { err ->
+                    Log.e(TAG, "Failed expanding popup to IncomingCallActivity", err)
                     actionHandled = false
                     pendingTakeoverToken = 0L
                     floatBody.isEnabled = true
@@ -300,8 +355,15 @@ object FloatingCallPopupManager {
             }
 
             btnDecline?.setOnClickListener { btn ->
+                if (actionHandled) return@setOnClickListener
+                if (preview) {
+                    actionHandled = true
+                    btn.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    startVisibleExitAnimation(ExitKind.DECLINE)
+                    return@setOnClickListener
+                }
                 val cur = CallPresentationCoordinator.state
-                if (actionHandled || (cur != CallUiState.INCOMING_POPUP_ENTERING && cur != CallUiState.INCOMING_POPUP_VISIBLE)) return@setOnClickListener
+                if (cur != CallUiState.INCOMING_POPUP_ENTERING && cur != CallUiState.INCOMING_POPUP_VISIBLE) return@setOnClickListener
                 actionHandled = true
                 btn.isEnabled = false; btnAnswer?.isEnabled = false; floatBody?.isEnabled = false
                 btn.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
@@ -309,8 +371,15 @@ object FloatingCallPopupManager {
             }
 
             btnAnswer?.setOnClickListener { btn ->
+                if (actionHandled) return@setOnClickListener
+                if (preview) {
+                    actionHandled = true
+                    btn.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    startVisibleExitAnimation(ExitKind.ANSWER)
+                    return@setOnClickListener
+                }
                 val cur = CallPresentationCoordinator.state
-                if (actionHandled || (cur != CallUiState.INCOMING_POPUP_ENTERING && cur != CallUiState.INCOMING_POPUP_VISIBLE)) return@setOnClickListener
+                if (cur != CallUiState.INCOMING_POPUP_ENTERING && cur != CallUiState.INCOMING_POPUP_VISIBLE) return@setOnClickListener
                 actionHandled = true
                 btn.isEnabled = false; btnDecline?.isEnabled = false; floatBody?.isEnabled = false
                 btn.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
@@ -322,13 +391,12 @@ object FloatingCallPopupManager {
                 }
             }
 
-            @Suppress("DEPRECATION")
             val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                 WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
 
-            v.setPadding(0, measureStatusBarHeight(appCtx), 0, 0)
+            v.setPadding(0, measureStatusBarHeight(appCtx) + (6 * density).toInt(), 0, 0)
             val lp = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,
@@ -345,9 +413,18 @@ object FloatingCallPopupManager {
             val animTarget = cardWrap ?: v
             val motionDisabled = CallMotionTokens.isMotionDisabled(appCtx)
             if (!motionDisabled) {
-                animTarget.translationY = -16f * density
-                animTarget.scaleX = 0.94f; animTarget.scaleY = 0.93f; animTarget.alpha = 0f
-                avatarWrap?.alpha = 0f; callerNameTv?.alpha = 0f; btnRow?.alpha = 0f
+                animTarget.translationY = -28f * density
+                animTarget.scaleX = 0.92f
+                animTarget.scaleY = 0.90f
+                animTarget.alpha = 0.01f
+                avatarWrap?.alpha = 0f
+                callerNameTv?.alpha = 0f
+                btnRow?.alpha = 0f
+            } else {
+                animTarget.alpha = 1f
+                avatarWrap?.alpha = 1f
+                callerNameTv?.alpha = 1f
+                btnRow?.alpha = 1f
             }
 
             wm.addView(v, lp)
@@ -357,20 +434,52 @@ object FloatingCallPopupManager {
             isShowing = true
 
             if (motionDisabled) {
-                CallPresentationCoordinator.transitionTo(CallUiState.INCOMING_POPUP_VISIBLE, sessionId)
+                if (!preview) CallPresentationCoordinator.transitionTo(CallUiState.INCOMING_POPUP_VISIBLE, sessionId)
             } else {
+                // Play smooth entrance immediately on next frame without brittle state drop
                 animTarget.post {
-                    if (popupView !== v || CallPresentationCoordinator.state != CallUiState.INCOMING_POPUP_ENTERING) return@post
+                    if (popupView !== v || exitAnimRunning) return@post
                     actionAnimController.playEntrance(animTarget, floatBody, avatarWrap, callerNameTv, btnRow, density) {
                         getCurrentLivePopupScreenRect()
-                        if (CallPresentationCoordinator.state == CallUiState.INCOMING_POPUP_ENTERING) {
+                        if (!preview && CallPresentationCoordinator.state == CallUiState.INCOMING_POPUP_ENTERING) {
                             CallPresentationCoordinator.transitionTo(CallUiState.INCOMING_POPUP_VISIBLE, sessionId)
                         }
                     }
                 }
+                // Safety reveal watchdog guarantees popup is NEVER stuck invisible
+                val rwd = Runnable {
+                    if (popupView === v && !exitAnimRunning && animTarget.alpha < 0.95f) {
+                        animTarget.translationY = 0f
+                        animTarget.scaleX = 1f
+                        animTarget.scaleY = 1f
+                        animTarget.alpha = 1f
+                        avatarWrap?.alpha = 1f
+                        callerNameTv?.alpha = 1f
+                        btnRow?.alpha = 1f
+                        if (!preview && CallPresentationCoordinator.state == CallUiState.INCOMING_POPUP_ENTERING) {
+                            CallPresentationCoordinator.transitionTo(CallUiState.INCOMING_POPUP_VISIBLE, sessionId)
+                        }
+                    }
+                }
+                revealWatchdog = rwd
+                mainHandler.postDelayed(rwd, 420L)
+            }
+
+            if (preview) {
+                val pto = Runnable {
+                    if (popupView === v && isPreviewMode && !exitAnimRunning) {
+                        startVisibleExitAnimation(ExitKind.EXTERNAL)
+                    }
+                }
+                previewTimeout = pto
+                mainHandler.postDelayed(pto, 8000L)
             }
             true
-        }.getOrDefault(false)
+        } catch (t: Throwable) {
+            Log.e(TAG, "Failed to attach floating popup overlay", t)
+            detachImmediateInternal()
+            false
+        }
     }
 
     enum class ExitKind { ANSWER, DECLINE, EXTERNAL }
@@ -378,35 +487,40 @@ object FloatingCallPopupManager {
     fun startVisibleExitAnimation(kind: ExitKind, delayMs: Long = 0L, onDone: (() -> Unit)? = null) {
         showGeneration++
         if (exitAnimRunning) return
+        val wasPreview = isPreviewMode
         val targetState = when (kind) {
             ExitKind.ANSWER -> CallUiState.ANSWER_EXIT_ANIMATING
             ExitKind.DECLINE -> CallUiState.DECLINE_EXIT_ANIMATING
             ExitKind.EXTERNAL -> CallUiState.EXTERNAL_DISMISS_ANIMATING
         }
         exitAnimRunning = true
-        CallPresentationCoordinator.transitionTo(targetState)
+        if (!wasPreview) CallPresentationCoordinator.transitionTo(targetState)
 
         val runExit = Runnable {
             val v = popupView
             if (v == null) {
                 exitAnimRunning = false
-                if (kind == ExitKind.ANSWER && DialerInCallService.hasActiveLiveCall()) {
-                    CallPresentationCoordinator.transitionTo(CallUiState.ONGOING_CALL)
-                } else {
-                    CallPresentationCoordinator.forceIdle()
+                if (!wasPreview) {
+                    if (kind == ExitKind.ANSWER && DialerInCallService.hasActiveLiveCall()) {
+                        CallPresentationCoordinator.transitionTo(CallUiState.ONGOING_CALL)
+                    } else {
+                        CallPresentationCoordinator.forceIdle()
+                    }
                 }
                 onDone?.invoke()
                 return@Runnable
             }
-            cancelWatchdog()
+            cancelWatchdogs()
 
             if (CallMotionTokens.isMotionDisabled(v.context)) {
                 exitAnimRunning = false
                 detachImmediateInternal()
-                if (kind == ExitKind.ANSWER && DialerInCallService.hasActiveLiveCall()) {
-                    CallPresentationCoordinator.transitionTo(CallUiState.ONGOING_CALL)
-                } else if (!DialerInCallService.hasActiveLiveCall()) {
-                    CallPresentationCoordinator.forceIdle()
+                if (!wasPreview) {
+                    if (kind == ExitKind.ANSWER && DialerInCallService.hasActiveLiveCall()) {
+                        CallPresentationCoordinator.transitionTo(CallUiState.ONGOING_CALL)
+                    } else if (!DialerInCallService.hasActiveLiveCall()) {
+                        CallPresentationCoordinator.forceIdle()
+                    }
                 }
                 onDone?.invoke()
                 return@Runnable
@@ -425,10 +539,12 @@ object FloatingCallPopupManager {
             val finishCallback: (Boolean) -> Unit = {
                 exitAnimRunning = false
                 detachImmediateInternal()
-                if (kind == ExitKind.ANSWER && DialerInCallService.hasActiveLiveCall()) {
-                    CallPresentationCoordinator.transitionTo(CallUiState.ONGOING_CALL)
-                } else if (!DialerInCallService.hasActiveLiveCall()) {
-                    CallPresentationCoordinator.forceIdle()
+                if (!wasPreview) {
+                    if (kind == ExitKind.ANSWER && DialerInCallService.hasActiveLiveCall()) {
+                        CallPresentationCoordinator.transitionTo(CallUiState.ONGOING_CALL)
+                    } else if (!DialerInCallService.hasActiveLiveCall()) {
+                        CallPresentationCoordinator.forceIdle()
+                    }
                 }
                 onDone?.invoke()
             }
@@ -470,12 +586,13 @@ object FloatingCallPopupManager {
 
     private fun detachImmediateInternal() {
         actionAnimController.cancelActive()
-        cancelWatchdog()
+        cancelWatchdogs()
         val v = popupView
         val wm = windowManager
         popupView = null
         windowManager = null
         attachedSessionId = 0L
+        isPreviewMode = false
         pendingTakeoverToken = 0L
         isShowing = false
         actionHandled = false

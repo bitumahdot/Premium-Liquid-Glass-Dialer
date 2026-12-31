@@ -39,12 +39,12 @@ import com.my.dialer.ui.components.PermissionRationaleCard
 import com.my.dialer.ui.components.ScreenHeader
 import com.my.dialer.ui.theme.LocalDialerGlass
 import com.my.dialer.ui.viewmodel.DialerUiState
-import dev.chrisbanes.haze.HazeState
+import com.kyant.backdrop.Backdrop
 
 @Composable
 fun ContactsScreen(
     state: DialerUiState,
-    hazeState: HazeState,
+    backdrop: Backdrop,
     onQueryChange: (String) -> Unit,
     onRequestPermission: () -> Unit,
     onAddContact: () -> Unit,
@@ -71,7 +71,7 @@ fun ContactsScreen(
     Column(modifier = modifier.fillMaxSize()) {
         ScreenHeader(
             title = "Contacts",
-            hazeState = hazeState,
+            backdrop = backdrop,
             trailingActionIcon = R.drawable.ic_person_add,
             trailingContentDescription = "New contact",
             onTrailingClick = onAddContact
@@ -81,7 +81,7 @@ fun ContactsScreen(
             query = state.contactsQuery,
             onQueryChange = onQueryChange,
             placeholder = "Search name, number, or T9…",
-            hazeState = hazeState,
+            backdrop = backdrop,
             modifier = Modifier.padding(horizontal = 16.dp)
         )
 
@@ -198,7 +198,6 @@ fun ContactsScreen(
             subtitle = contact.phone,
             photoUri = contact.photoUri,
             initial = contact.initial(),
-            hazeState = hazeState,
             onDismiss = { selectedMenuContact = null },
             actions = listOf(
                 GlassMenuAction("Call", R.drawable.ic_phone, accentColor = palette.accentBlue) {

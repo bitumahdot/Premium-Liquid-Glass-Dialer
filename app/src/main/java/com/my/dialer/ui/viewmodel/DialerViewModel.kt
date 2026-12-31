@@ -16,6 +16,7 @@ import com.my.dialer.data.DialerTab
 import com.my.dialer.data.FavoriteItem
 import com.my.dialer.data.RecentsFilter
 import com.my.dialer.data.ThemeMode
+import com.my.dialer.telecom.CallNotificationManager
 import com.my.dialer.telecom.FloatingCallPopupManager
 import com.my.dialer.telecom.TelecomHelper
 import kotlinx.coroutines.delay
@@ -44,6 +45,8 @@ data class DialerUiState(
     val hasContactsPermission: Boolean = false,
     val isDefaultDialer: Boolean = false,
     val canDrawOverlays: Boolean = false,
+    val canPostNotifications: Boolean = true,
+    val canUseFullScreenIntent: Boolean = true,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val profileName: String = "My Profile",
     val soundEnabled: Boolean = true,
@@ -122,7 +125,9 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
                 hasCallLogPermission = c.checkSelfPermission(Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED,
                 hasContactsPermission = c.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED,
                 isDefaultDialer = TelecomHelper.isDefaultDialer(c),
-                canDrawOverlays = FloatingCallPopupManager.canShowOverlay(c)
+                canDrawOverlays = FloatingCallPopupManager.canShowOverlay(c),
+                canPostNotifications = CallNotificationManager.canPostNotifications(c),
+                canUseFullScreenIntent = CallNotificationManager.canUseFullScreenIntent(c)
             )
         }
     }

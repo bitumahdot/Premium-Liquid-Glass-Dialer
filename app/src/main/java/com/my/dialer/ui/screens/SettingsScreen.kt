@@ -22,10 +22,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -36,29 +32,33 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.kyant.backdrop.Backdrop
 import com.my.dialer.R
 import com.my.dialer.data.ThemeMode
 import com.my.dialer.ui.components.GlassDialogFrame
 import com.my.dialer.ui.components.GlassRowCard
 import com.my.dialer.ui.components.PillActionButton
 import com.my.dialer.ui.components.ScreenHeader
+import com.my.dialer.ui.components.liquid.LiquidSlider
+import com.my.dialer.ui.components.liquid.LiquidToggle
 import com.my.dialer.ui.theme.LocalDialerGlass
 import com.my.dialer.ui.viewmodel.DialerUiState
-import dev.chrisbanes.haze.HazeState
 
 @Composable
 fun SettingsScreen(
     state: DialerUiState,
-    hazeState: HazeState,
+    backdrop: Backdrop,
     onRequestDefaultDialer: () -> Unit,
     onOpenOverlayPermission: () -> Unit,
-    onOpenUsageAccess: () -> Unit,
+    onOpenFullScreenIntentSettings: () -> Unit,
+    onOpenNotificationSettings: () -> Unit,
+    onTestFloatingPopup: () -> Unit,
+    onTestHeadsUpBanner: () -> Unit,
     onPickCallBg: () -> Unit,
     onPickAppBg: () -> Unit,
     onPickPopupBg: () -> Unit,
@@ -97,7 +97,7 @@ fun SettingsScreen(
     Column(modifier = modifier.fillMaxSize()) {
         ScreenHeader(
             title = "Settings",
-            hazeState = hazeState,
+            backdrop = backdrop,
             trailingActionIcon = R.drawable.ic_phone,
             trailingContentDescription = "Set as default phone app",
             onTrailingClick = onRequestDefaultDialer
@@ -133,6 +133,59 @@ fun SettingsScreen(
                             subtitle = "${state.themeMode.label} theme",
                             onClick = { showAppearanceDialog = true }
                         )
+                    }
+                }
+            }
+
+            item {
+                SettingsSectionLabel("Popups, Banners & Alerts")
+                GlassRowCard(shape = RoundedCornerShape(24.dp)) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        SettingsRow(
+                            iconRes = R.drawable.ic_bell,
+                            title = "Notifications Permission",
+                            subtitle = if (state.canPostNotifications) "Allowed · Heads-up banners enabled" else "Tap to allow call banners",
+                            accentIcon = state.canPostNotifications,
+                            onClick = onOpenNotificationSettings
+                        )
+                        SettingsDivider()
+                        SettingsRow(
+                            iconRes = R.drawable.ic_settings,
+                            title = "Floating Incoming Call Popup",
+                            subtitle = if (state.canDrawOverlays) "Overlay permission granted" else "Tap to allow display over apps",
+                            accentIcon = state.canDrawOverlays,
+                            onClick = onOpenOverlayPermission
+                        )
+                        SettingsDivider()
+                        SettingsRow(
+                            iconRes = R.drawable.ic_info,
+                            title = "Full-Screen Call Alerts",
+                            subtitle = if (state.canUseFullScreenIntent) "Enabled on lock screen" else "Tap to enable full-screen alerts",
+                            accentIcon = state.canUseFullScreenIntent,
+                            onClick = onOpenFullScreenIntentSettings
+                        )
+                        SettingsDivider()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            PillActionButton(
+                                label = "Test Popup",
+                                iconRes = R.drawable.ic_call_incoming,
+                                filled = true,
+                                onClick = onTestFloatingPopup,
+                                modifier = Modifier.weight(1f)
+                            )
+                            PillActionButton(
+                                label = "Test Banner",
+                                iconRes = R.drawable.ic_bell,
+                                filled = false,
+                                onClick = onTestHeadsUpBanner,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
             }
@@ -174,6 +227,7 @@ fun SettingsScreen(
                             title = "Dialpad Tones",
                             subtitle = "Play DTMF tone on key press",
                             checked = state.soundEnabled,
+                            backdrop = backdrop,
                             onCheckedChange = onSetSoundEnabled
                         )
                         SettingsDivider()
@@ -182,6 +236,7 @@ fun SettingsScreen(
                             title = "Keypad Vibration",
                             subtitle = "Subtle haptic feedback on tap",
                             checked = state.vibrationEnabled,
+                            backdrop = backdrop,
                             onCheckedChange = onSetVibrationEnabled
                         )
                         SettingsDivider()
@@ -190,6 +245,7 @@ fun SettingsScreen(
                             title = "Vibrate on Connect",
                             subtitle = "Pulse once when a call is answered",
                             checked = state.vibrateOnConnectEnabled,
+                            backdrop = backdrop,
                             onCheckedChange = onSetVibrateOnConnect
                         )
                         SettingsDivider()
@@ -198,6 +254,7 @@ fun SettingsScreen(
                             title = "Swipe Cards to Call",
                             subtitle = "Swipe right on contacts and recents",
                             checked = state.swipeCardsEnabled,
+                            backdrop = backdrop,
                             onCheckedChange = onSetSwipeCardsEnabled
                         )
                         SettingsDivider()
@@ -206,6 +263,7 @@ fun SettingsScreen(
                             title = "Confirm Outgoing Calls",
                             subtitle = "Slide to confirm before dialing",
                             checked = state.swipeConfirmCallEnabled,
+                            backdrop = backdrop,
                             onCheckedChange = onSetSwipeConfirmEnabled
                         )
                     }
@@ -216,21 +274,6 @@ fun SettingsScreen(
                 SettingsSectionLabel("Call Handling")
                 GlassRowCard(shape = RoundedCornerShape(24.dp)) {
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        SettingsRow(
-                            iconRes = R.drawable.ic_settings,
-                            title = "Floating Incoming Call Banner",
-                            subtitle = if (state.canDrawOverlays) "Overlay permission granted" else "Tap to allow display over apps",
-                            accentIcon = state.canDrawOverlays,
-                            onClick = onOpenOverlayPermission
-                        )
-                        SettingsDivider()
-                        SettingsRow(
-                            iconRes = R.drawable.ic_info,
-                            title = "Full-Screen Call Presentation",
-                            subtitle = "Full-screen when locked, banner when unlocked",
-                            onClick = onOpenOverlayPermission
-                        )
-                        SettingsDivider()
                         SettingsRow(
                             iconRes = R.drawable.ic_keypad,
                             title = "Speed Dial (2–9)",
@@ -261,7 +304,7 @@ fun SettingsScreen(
                     SettingsRow(
                         iconRes = R.drawable.ic_info,
                         title = "Premium Dialer",
-                        subtitle = "Version 2.0.0 · Jetpack Compose + Haze 2",
+                        subtitle = "v2.0.0 · Compose + Kyant0 AndroidLiquidGlass",
                         onClick = { showAboutDialog = true }
                     )
                 }
@@ -271,7 +314,7 @@ fun SettingsScreen(
 
     if (showProfileDialog) {
         var text by remember { mutableStateOf(state.profileName) }
-        GlassDialogFrame(title = "Edit Profile Name", hazeState = hazeState, onDismiss = { showProfileDialog = false }) {
+        GlassDialogFrame(title = "Edit Profile Name", onDismiss = { showProfileDialog = false }) {
             GlassTextField(value = text, onValueChange = { text = it }, placeholder = "Your name")
             Spacer(Modifier.height(16.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
@@ -285,7 +328,7 @@ fun SettingsScreen(
     }
 
     if (showAppearanceDialog) {
-        GlassDialogFrame(title = "Appearance", hazeState = hazeState, onDismiss = { showAppearanceDialog = false }) {
+        GlassDialogFrame(title = "Appearance", onDismiss = { showAppearanceDialog = false }) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ThemeMode.entries.forEach { mode ->
                     val selected = mode == state.themeMode
@@ -322,23 +365,21 @@ fun SettingsScreen(
 
     if (showBrightnessDialog) {
         var sliderVal by remember { mutableFloatStateOf(state.callBgBrightness.toFloat()) }
-        GlassDialogFrame(title = "Call Wallpaper Brightness", hazeState = hazeState, onDismiss = { showBrightnessDialog = false }) {
+        GlassDialogFrame(title = "Call Wallpaper Brightness", onDismiss = { showBrightnessDialog = false }) {
             Text(
                 text = "${sliderVal.toInt()}%",
                 style = MaterialTheme.typography.headlineMedium,
                 color = palette.textPrimary
             )
-            Spacer(Modifier.height(6.dp))
-            Slider(
+            Spacer(Modifier.height(14.dp))
+            LiquidSlider(
                 value = sliderVal,
                 onValueChange = { sliderVal = it },
                 valueRange = 40f..180f,
-                colors = SliderDefaults.colors(
-                    thumbColor = palette.accentBlue,
-                    activeTrackColor = palette.accentBlue
-                )
+                backdrop = backdrop,
+                modifier = Modifier.padding(horizontal = 4.dp)
             )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(16.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(70 to "Dim", 100 to "Normal", 140 to "Bright", 180 to "Max").forEach { (v, lbl) ->
                     Box(
@@ -366,7 +407,7 @@ fun SettingsScreen(
     }
 
     if (showWallpapersDialog) {
-        GlassDialogFrame(title = "Wallpapers & Backgrounds", hazeState = hazeState, onDismiss = { showWallpapersDialog = false }) {
+        GlassDialogFrame(title = "Wallpapers & Backgrounds", onDismiss = { showWallpapersDialog = false }) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 DialogChoiceRow("Call UI Photo / Video") { showWallpapersDialog = false; onPickCallBg() }
                 DialogChoiceRow("App UI Photo / Video") { showWallpapersDialog = false; onPickAppBg() }
@@ -379,7 +420,7 @@ fun SettingsScreen(
     }
 
     if (showRingtoneDialog) {
-        GlassDialogFrame(title = "Custom Ringtone", hazeState = hazeState, onDismiss = { showRingtoneDialog = false }) {
+        GlassDialogFrame(title = "Custom Ringtone", onDismiss = { showRingtoneDialog = false }) {
             Text(
                 text = "Current: ${state.customRingtoneName}",
                 style = MaterialTheme.typography.bodyMedium,
@@ -399,7 +440,6 @@ fun SettingsScreen(
         var editingDigit by remember { mutableStateOf<String?>(null) }
         GlassDialogFrame(
             title = if (editingDigit == null) "Speed Dial (2–9)" else "Speed Dial $editingDigit",
-            hazeState = hazeState,
             onDismiss = { showSpeedDialDialog = false }
         ) {
             val d = editingDigit
@@ -427,7 +467,7 @@ fun SettingsScreen(
 
     if (showQuickRepliesDialog) {
         var draft by remember { mutableStateOf(state.quickReplies.joinToString("\n")) }
-        GlassDialogFrame(title = "Quick Responses", hazeState = hazeState, onDismiss = { showQuickRepliesDialog = false }) {
+        GlassDialogFrame(title = "Quick Responses", onDismiss = { showQuickRepliesDialog = false }) {
             Text(
                 text = "One response per line (up to 6):",
                 style = MaterialTheme.typography.bodyMedium,
@@ -448,7 +488,7 @@ fun SettingsScreen(
 
     if (showBlockedDialog) {
         var newNumber by remember { mutableStateOf("") }
-        GlassDialogFrame(title = "Blocked Numbers", hazeState = hazeState, onDismiss = { showBlockedDialog = false }) {
+        GlassDialogFrame(title = "Blocked Numbers", onDismiss = { showBlockedDialog = false }) {
             GlassTextField(value = newNumber, onValueChange = { newNumber = it }, placeholder = "Add number to block")
             Spacer(Modifier.height(10.dp))
             PillActionButton(
@@ -476,9 +516,9 @@ fun SettingsScreen(
     }
 
     if (showAboutDialog) {
-        GlassDialogFrame(title = "Premium Dialer", hazeState = hazeState, onDismiss = { showAboutDialog = false }) {
+        GlassDialogFrame(title = "Premium Dialer", onDismiss = { showAboutDialog = false }) {
             Text(
-                text = "Redesigned with Jetpack Compose, Material 3, and Haze 2.2.0 Liquid Glass visual effects.\n\nPackage: com.my.dialer\nVersion: 2.0.0\nCalls, contacts, history, notifications, DTMF, and audio routing run directly on native Android Telecom APIs.",
+                text = "Powered by Jetpack Compose, Material 3, and Kyant0/AndroidLiquidGlass (Backdrop 2.0.2) for real lens refraction, chromatic aberration, and spring-damped jelly motion.\n\nPackage: com.my.dialer\nVersion: 2.0.0\nCalls, contacts, history, notifications, DTMF, and audio routing run directly on native Android Telecom APIs.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = palette.textSecondary
             )
@@ -573,55 +613,63 @@ private fun SettingsToggleRow(
     title: String,
     subtitle: String,
     checked: Boolean,
+    backdrop: Backdrop,
     onCheckedChange: (Boolean) -> Unit
 ) {
     val palette = LocalDialerGlass.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) }
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
+        Row(
             modifier = Modifier
-                .size(34.dp)
-                .clip(CircleShape)
-                .background(palette.surfaceGlassSubtle),
-            contentAlignment = Alignment.Center
+                .weight(1f)
+                .clickable(
+                    interactionSource = null,
+                    indication = null,
+                    onClick = { onCheckedChange(!checked) }
+                ),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                painter = painterResource(iconRes),
-                contentDescription = null,
-                tint = if (checked) palette.accentBlue else palette.textSecondary,
-                modifier = Modifier.size(18.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(palette.surfaceGlassSubtle),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(iconRes),
+                    contentDescription = null,
+                    tint = if (checked) palette.accentBlue else palette.textSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
+                    color = palette.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
-                color = palette.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = palette.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        Switch(
+        Spacer(Modifier.width(10.dp))
+        LiquidToggle(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = palette.accentBlue
-            )
+            backdrop = backdrop
         )
     }
 }

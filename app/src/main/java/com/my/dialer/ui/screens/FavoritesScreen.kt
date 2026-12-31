@@ -47,16 +47,17 @@ import com.my.dialer.ui.components.GlassDialogFrame
 import com.my.dialer.ui.components.GlassMenuAction
 import com.my.dialer.ui.components.GlassRowCard
 import com.my.dialer.ui.components.LiquidGlassIconButton
+import com.my.dialer.ui.components.LiquidGlassPanel
 import com.my.dialer.ui.components.PillActionButton
 import com.my.dialer.ui.components.ScreenHeader
 import com.my.dialer.ui.theme.LocalDialerGlass
 import com.my.dialer.ui.viewmodel.DialerUiState
-import dev.chrisbanes.haze.HazeState
+import com.kyant.backdrop.Backdrop
 
 @Composable
 fun FavoritesScreen(
     state: DialerUiState,
-    hazeState: HazeState,
+    backdrop: Backdrop,
     onCall: (name: String, phone: String, photoUri: String?) -> Unit,
     onMessage: (String) -> Unit,
     onShare: (name: String, phone: String) -> Unit,
@@ -75,7 +76,7 @@ fun FavoritesScreen(
     Column(modifier = modifier.fillMaxSize()) {
         ScreenHeader(
             title = "Favorites",
-            hazeState = hazeState,
+            backdrop = backdrop,
             secondaryActionIcon = R.drawable.ic_search,
             secondaryContentDescription = "Search contacts and recents",
             onSecondaryClick = onOpenSearch,
@@ -91,7 +92,7 @@ fun FavoritesScreen(
                     .padding(horizontal = 24.dp, vertical = 48.dp),
                 contentAlignment = Alignment.Center
             ) {
-                GlassRowCard {
+                LiquidGlassPanel(backdrop = backdrop, cornerRadius = 30.dp) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -210,7 +211,6 @@ fun FavoritesScreen(
             subtitle = fav.phone,
             photoUri = fav.photoUri,
             initial = fav.initial(),
-            hazeState = hazeState,
             onDismiss = { selectedMenuFav = null },
             actions = listOf(
                 GlassMenuAction("Call", R.drawable.ic_phone, accentColor = palette.accentBlue) {
@@ -237,7 +237,6 @@ fun FavoritesScreen(
     if (showAddPicker) {
         GlassDialogFrame(
             title = "Add Favorite",
-            hazeState = hazeState,
             onDismiss = { showAddPicker = false }
         ) {
             if (state.contacts.isEmpty()) {

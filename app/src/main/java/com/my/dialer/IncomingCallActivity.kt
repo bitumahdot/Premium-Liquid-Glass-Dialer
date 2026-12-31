@@ -186,17 +186,19 @@ class IncomingCallActivity : ComponentActivity() {
                         DialerInCallService.playDtmfDigit(digit)
                     },
                     onBackCollapse = {
-                        if (DialerInCallService.isIncomingRingingActive() &&
-                            FloatingCallPopupManager.canShowOverlay(this) &&
-                            !DialerInCallService.isDeviceLockedOrScreenOff(this)
-                        ) {
-                            FloatingCallPopupManager.show(
-                                this,
-                                CallPresentationCoordinator.activeSessionId,
-                                model.name,
-                                model.phone,
-                                model.photoUri
-                            )
+                        if (DialerInCallService.isIncomingRingingActive()) {
+                            val showed = FloatingCallPopupManager.canShowOverlay(this) &&
+                                !DialerInCallService.isDeviceLockedOrScreenOff(this) &&
+                                FloatingCallPopupManager.show(
+                                    this,
+                                    CallPresentationCoordinator.activeSessionId,
+                                    model.name,
+                                    model.phone,
+                                    model.photoUri
+                                )
+                            if (!showed) {
+                                DialerInCallService.fallbackToHeadsUpBanner(this)
+                            }
                         }
                         finish()
                     }

@@ -31,7 +31,7 @@ import com.my.dialer.ui.components.LiquidGlassIconButton
 import com.my.dialer.ui.components.LiquidGlassSearchBar
 import com.my.dialer.ui.theme.LocalDialerGlass
 import com.my.dialer.ui.viewmodel.DialerUiState
-import dev.chrisbanes.haze.HazeState
+import com.kyant.backdrop.Backdrop
 
 /**
  * Dedicated Liquid Glass Search interface searching Contacts, Recents, and T9 digits simultaneously.
@@ -39,7 +39,7 @@ import dev.chrisbanes.haze.HazeState
 @Composable
 fun SearchScreen(
     state: DialerUiState,
-    hazeState: HazeState,
+    backdrop: Backdrop,
     onQueryChange: (String) -> Unit,
     onClose: () -> Unit,
     onCall: (name: String, phone: String, photoUri: String?) -> Unit,
@@ -72,7 +72,7 @@ fun SearchScreen(
             LiquidGlassIconButton(
                 iconRes = R.drawable.ic_arrow_back,
                 contentDescription = "Back",
-                hazeState = hazeState,
+                backdrop = backdrop,
                 onClick = onClose
             )
             Spacer(Modifier.width(10.dp))
@@ -80,7 +80,7 @@ fun SearchScreen(
                 query = state.globalSearchQuery,
                 onQueryChange = onQueryChange,
                 placeholder = "Search contacts, history, or T9…",
-                hazeState = hazeState,
+                backdrop = backdrop,
                 modifier = Modifier.weight(1f)
             )
         }

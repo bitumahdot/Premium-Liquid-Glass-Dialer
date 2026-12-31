@@ -5,7 +5,12 @@ plugins {
 
 android {
     namespace = "com.my.dialer"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
+    buildToolsVersion = "37.0.0"
 
     defaultConfig {
         applicationId = "com.my.dialer"
@@ -106,11 +111,9 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.core)
 
-    // Official chrisbanes/haze 2.2.0 for Liquid Glass refraction and real-time background blur
-    implementation(libs.haze)
-    implementation(libs.haze.blur)
-    implementation(libs.haze.blur.materials)
-    implementation(libs.haze.glass)
+    // Official Kyant0/AndroidLiquidGlass (Backdrop 2.0.2 + Shapes 1.2.1) for real Liquid Glass refraction, lens dispersion, and blur
+    implementation(libs.kyant.backdrop)
+    implementation(libs.kyant.shapes)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 

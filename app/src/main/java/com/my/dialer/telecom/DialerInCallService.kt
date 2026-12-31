@@ -180,28 +180,36 @@ class DialerInCallService : InCallService() {
                 if (incomingRinging) CallUiState.FULLSCREEN_INCOMING else CallUiState.ONGOING_CALL,
                 sessionId
             )
-            if (incomingRinging) {
-                CallNotificationManager.cancel(this, this)
-            } else {
-                refreshNotif(this)
-            }
-            startActivity(
-                Intent(this, IncomingCallActivity::class.java).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    putExtra(IncomingCallActivity.EXTRA_NAME, activeName)
-                    putExtra(IncomingCallActivity.EXTRA_PHONE, activeNumber)
-                    putExtra(IncomingCallActivity.EXTRA_PHOTO_URI, activePhotoUri)
-                    putExtra(IncomingCallActivity.EXTRA_MODE, if (incomingRinging) IncomingCallActivity.MODE_INCOMING else IncomingCallActivity.MODE_OUTGOING)
-                    putExtra(IncomingCallActivity.EXTRA_FROM_TELECOM, true)
-                }
+            // Always post foreground CallStyle notification with fullScreenIntent on incoming calls
+            // so Android 10-16 never silently suppresses both banner and call screen!
+            CallNotificationManager.show(
+                this, activeName, activeNumber, activePhotoUri,
+                incoming = incomingRinging, answered = answeredState, startMs = startMs,
+                speaker = speakerOn, muted = mutedOn,
+                allowFullScreenIntent = incomingRinging,
+                service = this,
+                silentShadeOnly = false
             )
+            runCatching {
+                startActivity(
+                    Intent(this, IncomingCallActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        putExtra(IncomingCallActivity.EXTRA_NAME, activeName)
+                        putExtra(IncomingCallActivity.EXTRA_PHONE, activeNumber)
+                        putExtra(IncomingCallActivity.EXTRA_PHOTO_URI, activePhotoUri)
+                        putExtra(IncomingCallActivity.EXTRA_MODE, if (incomingRinging) IncomingCallActivity.MODE_INCOMING else IncomingCallActivity.MODE_OUTGOING)
+                        putExtra(IncomingCallActivity.EXTRA_FROM_TELECOM, true)
+                    }
+                )
+            }
+            if (incomingRinging) startIncomingHeadsUpKeepAlive()
         } else {
             val showedOverlay = FloatingCallPopupManager.show(this, sessionId, activeName, activeNumber, activePhotoUri)
             CallNotificationManager.show(
                 this, activeName, activeNumber, activePhotoUri,
                 incoming = true, answered = false, startMs = 0L,
                 speaker = false, muted = false,
-                allowFullScreenIntent = false,
+                allowFullScreenIntent = !showedOverlay,
                 service = this,
                 silentShadeOnly = showedOverlay
             )
@@ -372,6 +380,19 @@ class DialerInCallService : InCallService() {
         }
 
         fun refreshNotificationFromUi(c: Context) = refreshNotif(c)
+
+        fun fallbackToHeadsUpBanner(c: Context) {
+            if (!isIncomingRingingActive() || IncomingCallActivity.isUiVisible) return
+            CallNotificationManager.show(
+                c, activeName, activeNumber, activePhotoUri,
+                incoming = true, answered = false, startMs = 0L,
+                speaker = false, muted = false,
+                allowFullScreenIntent = true,
+                service = serviceRef?.get(),
+                silentShadeOnly = false
+            )
+            startIncomingHeadsUpKeepAlive()
+        }
 
         fun answerCallFromPopup(): Boolean {
             val c = currentCall ?: return false

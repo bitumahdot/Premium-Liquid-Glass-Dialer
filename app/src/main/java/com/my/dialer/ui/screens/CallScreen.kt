@@ -5,6 +5,7 @@ import android.net.Uri
 import android.widget.VideoView
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.EaseInOutSine
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -16,6 +17,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -56,6 +59,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,6 +72,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -87,18 +92,17 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.shapes.Capsule
 import com.my.dialer.R
 import com.my.dialer.data.DialerFormatter
 import com.my.dialer.data.ImageLoader
 import com.my.dialer.ui.components.GlassAvatar
 import com.my.dialer.ui.components.GlassToastHost
-import com.my.dialer.ui.theme.DialerGlassStyles
-import dev.chrisbanes.haze.HazeInput
-import dev.chrisbanes.haze.HazePerformanceMode
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.glass.hazeGlass
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
+import com.my.dialer.ui.components.liquid.InteractiveHighlight
+import com.my.dialer.ui.theme.DialerGlassStyles.liquidGlassCallSurface
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -135,10 +139,9 @@ data class CallScreenUiModel(
 }
 
 /**
- * Unified flagship Liquid Glass Call Screen covering:
- * - Incoming Call (slide-to-answer track with haptic threshold, Decline, Remind alarm, Quick-Reply sheet, Silence)
- * - Outgoing Call (pulsing dialing indicator, Speaker, Mute, Keypad, End Call)
- * - Active Call (live chronometer, waveform bars, Mute, Keypad with real DTMF, Speaker, Bluetooth, Hold, Record, Add Call, End Call)
+ * Flagship Call Screen powered by Kyant0/AndroidLiquidGlass (Backdrop 2.0.2).
+ * `callBgBackdrop` wraps ONLY CallWallpaperBackdrop, so every glass pill, dock, sheet,
+ * and SlideToAnswerTrack refracts the wallpaper/video with ZERO draw cycles.
  */
 @Composable
 fun CallScreen(
@@ -157,7 +160,7 @@ fun CallScreen(
     onDtmfDigit: (Char) -> Unit,
     onBackCollapse: () -> Unit
 ) {
-    val hazeState = rememberHazeState()
+    val callBgBackdrop = rememberLayerBackdrop()
     var showQuickReplies by remember { mutableStateOf(false) }
     var showDtmfSheet by remember { mutableStateOf(false) }
     var dtmfBuffer by remember { mutableStateOf("") }
@@ -174,14 +177,14 @@ fun CallScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize().background(Color(0xFF0A0D13))) {
-        // Background layer marked as hazeSource for real refraction across call glass pills & sheets
+        // LAYER 0: Pure wallpaper/video recorded for real lens refraction across all call controls
         CallWallpaperBackdrop(
             posterUri = model.customBgUri ?: model.photoUri,
             isVideo = model.customBgUri != null && model.customBgIsVideo,
             brightnessPct = model.bgBrightnessPct,
             modifier = Modifier
                 .fillMaxSize()
-                .hazeSource(hazeState, zIndex = 0f)
+                .layerBackdrop(callBgBackdrop)
         )
 
         Column(
@@ -191,7 +194,7 @@ fun CallScreen(
                 .padding(horizontal = 22.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Top bar with subtle collapse affordance + live status pill
+            // Top bar with collapse button + live status glass pill
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -200,9 +203,16 @@ fun CallScreen(
                 if (model.mode == CallScreenMode.INCOMING) {
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(Color(0x33FFFFFF))
+                            .size(42.dp)
+                            .liquidGlassCallSurface(
+                                backdrop = callBgBackdrop,
+                                shape = Capsule(),
+                                surfaceColor = Color(0x40FFFFFF),
+                                blurRadius = 8.dp,
+                                lensHeight = 10.dp,
+                                lensAmount = 16.dp,
+                                shadowRadius = 8.dp
+                            )
                             .clickable(onClick = onBackCollapse)
                             .semantics { contentDescription = "Minimize to banner" },
                         contentAlignment = Alignment.Center
@@ -215,7 +225,7 @@ fun CallScreen(
                         )
                     }
                 } else {
-                    Spacer(Modifier.size(40.dp))
+                    Spacer(Modifier.size(42.dp))
                 }
 
                 CallStatusGlassPill(
@@ -224,24 +234,54 @@ fun CallScreen(
                     isMuted = model.mutedOn,
                     isOnHold = model.onHold,
                     isRecording = model.isRecording,
-                    hazeState = hazeState
+                    backdrop = callBgBackdrop
                 )
-                Spacer(Modifier.size(40.dp))
+                Spacer(Modifier.size(42.dp))
             }
 
             Spacer(Modifier.height(34.dp))
 
-            // Caller identity hero
-            GlassAvatar(
-                photoUri = model.photoUri,
-                initial = model.initial(),
-                size = 96.dp,
-                fontSizeSp = 36f,
-                accentBackground = Color(0x334C9AFF),
-                accentText = Color.White,
-                modifier = Modifier.border(1.5.dp, Color(0x55FFFFFF), CircleShape)
+            // Caller Avatar with pulsing concentric liquid rings when ringing / calling
+            val ringTransition = rememberInfiniteTransition(label = "avatarRingPulse")
+            val ringPhase by ringTransition.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(tween(1800, easing = FastOutSlowInEasing), RepeatMode.Restart),
+                label = "ringPhase"
             )
-            Spacer(Modifier.height(18.dp))
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(148.dp)) {
+                if (model.mode != CallScreenMode.ACTIVE || model.onHold) {
+                    val rColor = if (model.onHold) Color(0xFFF59E0B) else Color(0xFF4C9AFF)
+                    Box(
+                        modifier = Modifier
+                            .size(104.dp)
+                            .scale(1f + 0.42f * ringPhase)
+                            .alpha((1f - ringPhase) * 0.55f)
+                            .clip(CircleShape)
+                            .border(2.dp, rColor, CircleShape)
+                    )
+                    val p2 = (ringPhase + 0.5f) % 1f
+                    Box(
+                        modifier = Modifier
+                            .size(104.dp)
+                            .scale(1f + 0.42f * p2)
+                            .alpha((1f - p2) * 0.45f)
+                            .clip(CircleShape)
+                            .border(1.5.dp, Color.White, CircleShape)
+                    )
+                }
+                GlassAvatar(
+                    photoUri = model.photoUri,
+                    initial = model.initial(),
+                    size = 98.dp,
+                    fontSizeSp = 36f,
+                    accentBackground = Color(0x404C9AFF),
+                    accentText = Color.White,
+                    modifier = Modifier.border(1.5.dp, Color(0x66FFFFFF), CircleShape)
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
             Text(
                 text = model.displayName(),
                 style = MaterialTheme.typography.headlineLarge.copy(
@@ -262,25 +302,32 @@ fun CallScreen(
                 )
             }
 
+            // Live animated audio equalizer bars during active unmuted call
+            AnimatedVisibility(
+                visible = model.mode == CallScreenMode.ACTIVE && !model.onHold && !model.mutedOn,
+                enter = fadeIn(tween(240)) + scaleIn(),
+                exit = fadeOut(tween(180)) + scaleOut()
+            ) {
+                CallWaveformBars(modifier = Modifier.padding(top = 18.dp))
+            }
+
             Spacer(Modifier.weight(1f))
 
             // Quick-Reply Sheet (Incoming)
             AnimatedVisibility(
                 visible = showQuickReplies && model.mode == CallScreenMode.INCOMING,
-                enter = fadeIn() + slideInVertically { it / 2 },
-                exit = fadeOut() + slideOutVertically { it / 2 }
+                enter = fadeIn(tween(180)) + scaleIn(spring(dampingRatio = 0.72f), initialScale = 0.92f) + slideInVertically { it / 3 },
+                exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.94f) + slideOutVertically { it / 3 }
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 14.dp)
-                        .clip(RoundedCornerShape(26.dp))
-                        .hazeGlass(
-                            input = HazeInput.Sources(hazeState),
-                            style = DialerGlassStyles.rememberCallOverlayGlass(Color(0x28101828), 26.dp),
-                            performanceMode = HazePerformanceMode.Balanced
+                        .liquidGlassCallSurface(
+                            backdrop = callBgBackdrop,
+                            shape = RoundedCornerShape(28.dp),
+                            surfaceColor = Color(0x66101828)
                         )
-                        .border(0.85.dp, Color(0x47FFFFFF), RoundedCornerShape(26.dp))
                         .padding(14.dp)
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -295,7 +342,7 @@ fun CallScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(16.dp))
-                                    .background(Color(0x22FFFFFF))
+                                    .background(Color(0x28FFFFFF))
                                     .clickable {
                                         showQuickReplies = false
                                         onSendQuickReply(reply)
@@ -312,20 +359,18 @@ fun CallScreen(
             // DTMF Keypad Sheet (Active/Outgoing)
             AnimatedVisibility(
                 visible = showDtmfSheet && model.mode != CallScreenMode.INCOMING,
-                enter = fadeIn() + slideInVertically { it / 2 },
-                exit = fadeOut() + slideOutVertically { it / 2 }
+                enter = fadeIn(tween(180)) + scaleIn(spring(dampingRatio = 0.72f), initialScale = 0.92f) + slideInVertically { it / 3 },
+                exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.94f) + slideOutVertically { it / 3 }
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 14.dp)
-                        .clip(RoundedCornerShape(28.dp))
-                        .hazeGlass(
-                            input = HazeInput.Sources(hazeState),
-                            style = DialerGlassStyles.rememberCallOverlayGlass(Color(0x2E0F172A), 28.dp),
-                            performanceMode = HazePerformanceMode.Balanced
+                        .liquidGlassCallSurface(
+                            backdrop = callBgBackdrop,
+                            shape = RoundedCornerShape(28.dp),
+                            surfaceColor = Color(0x6E0F172A)
                         )
-                        .border(0.9.dp, Color(0x47FFFFFF), RoundedCornerShape(28.dp))
                         .padding(16.dp)
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -371,8 +416,8 @@ fun CallScreen(
                                         modifier = Modifier
                                             .size(58.dp)
                                             .clip(CircleShape)
-                                            .background(Color(0x26FFFFFF))
-                                            .border(0.7.dp, Color(0x40FFFFFF), CircleShape)
+                                            .background(Color(0x2EFFFFFF))
+                                            .border(0.75.dp, Color(0x47FFFFFF), CircleShape)
                                             .clickable {
                                                 dtmfBuffer += d
                                                 onDtmfDigit(d.first())
@@ -391,7 +436,10 @@ fun CallScreen(
             // Bottom Mode Controls
             AnimatedContent(
                 targetState = model.mode,
-                transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(180)) },
+                transitionSpec = {
+                    (fadeIn(tween(240)) + scaleIn(tween(260), initialScale = 0.94f)) togetherWith
+                        (fadeOut(tween(170)) + scaleOut(tween(180), targetScale = 0.96f))
+                },
                 label = "callModeControls"
             ) { mode ->
                 if (mode == CallScreenMode.INCOMING) {
@@ -408,14 +456,14 @@ fun CallScreen(
                                 iconRes = R.drawable.ic_bell,
                                 label = "Remind",
                                 active = false,
-                                hazeState = hazeState,
+                                backdrop = callBgBackdrop,
                                 onClick = onRemind
                             )
                             CallMiniGlassButton(
                                 iconRes = R.drawable.ic_message,
                                 label = "Message",
                                 active = showQuickReplies,
-                                hazeState = hazeState,
+                                backdrop = callBgBackdrop,
                                 onClick = { showQuickReplies = !showQuickReplies }
                             )
                             CallMiniGlassButton(
@@ -423,7 +471,7 @@ fun CallScreen(
                                 label = if (model.isSilenced) "Silenced" else "Silence",
                                 active = model.isSilenced,
                                 activeColor = Color(0xFFF59E0B),
-                                hazeState = hazeState,
+                                backdrop = callBgBackdrop,
                                 onClick = onSilence
                             )
                         }
@@ -433,12 +481,25 @@ fun CallScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
+                            val decInteraction = remember { MutableInteractionSource() }
+                            val decPressed by decInteraction.collectIsPressedAsState()
+                            val decScale by animateFloatAsState(
+                                targetValue = if (decPressed) 0.90f else 1f,
+                                animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.6f),
+                                label = "decBtnScale"
+                            )
                             Box(
                                 modifier = Modifier
                                     .size(64.dp)
+                                    .scale(decScale)
                                     .clip(CircleShape)
                                     .background(Color(0xFFE53935))
-                                    .clickable(onClick = onDeclineOrEnd)
+                                    .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                                    .clickable(
+                                        interactionSource = decInteraction,
+                                        indication = null,
+                                        onClick = onDeclineOrEnd
+                                    )
                                     .semantics { contentDescription = "Decline call" },
                                 contentAlignment = Alignment.Center
                             ) {
@@ -451,7 +512,7 @@ fun CallScreen(
                             }
 
                             SlideToAnswerTrack(
-                                hazeState = hazeState,
+                                backdrop = callBgBackdrop,
                                 onAnswered = onAnswer,
                                 modifier = Modifier.weight(1f)
                             )
@@ -467,20 +528,16 @@ fun CallScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(30.dp))
-                                .hazeGlass(
-                                    input = HazeInput.Sources(hazeState),
-                                    style = DialerGlassStyles.rememberCallOverlayGlass(
-                                        tintColor = when {
-                                            model.onHold -> Color(0x33F59E0B)
-                                            model.speakerOn -> Color(0x2B4C9AFF)
-                                            else -> Color(0x1FFFFFFF)
-                                        },
-                                        cornerRadius = 30.dp
-                                    ),
-                                    performanceMode = HazePerformanceMode.Balanced
+                                .liquidGlassCallSurface(
+                                    backdrop = callBgBackdrop,
+                                    shape = RoundedCornerShape(32.dp),
+                                    tintColor = when {
+                                        model.onHold -> Color(0x36F59E0B)
+                                        model.speakerOn -> Color(0x2E4C9AFF)
+                                        else -> Color.Unspecified
+                                    },
+                                    surfaceColor = Color(0x5A111827)
                                 )
-                                .border(0.9.dp, Color(0x47FFFFFF), RoundedCornerShape(30.dp))
                                 .padding(vertical = 18.dp, horizontal = 12.dp)
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -548,12 +605,25 @@ fun CallScreen(
                             }
                         }
 
+                        val endInteraction = remember { MutableInteractionSource() }
+                        val endPressed by endInteraction.collectIsPressedAsState()
+                        val endScale by animateFloatAsState(
+                            targetValue = if (endPressed) 0.90f else 1f,
+                            animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.6f),
+                            label = "endBtnScale"
+                        )
                         Box(
                             modifier = Modifier
                                 .size(70.dp)
+                                .scale(endScale)
                                 .clip(CircleShape)
                                 .background(Color(0xFFE53935))
-                                .clickable(onClick = onDeclineOrEnd)
+                                .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                                .clickable(
+                                    interactionSource = endInteraction,
+                                    indication = null,
+                                    onClick = onDeclineOrEnd
+                                )
                                 .semantics { contentDescription = "End call" },
                             contentAlignment = Alignment.Center
                         ) {
@@ -572,12 +642,42 @@ fun CallScreen(
 
         GlassToastHost(
             message = model.toastMessage,
-            hazeState = hazeState,
+            backdrop = callBgBackdrop,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(bottom = 112.dp)
         )
+    }
+}
+
+@Composable
+private fun CallWaveformBars(modifier: Modifier = Modifier) {
+    val infinite = rememberInfiniteTransition(label = "callWave")
+    val bars = listOf(0.3f, 0.7f, 1f, 0.6f, 0.85f, 0.45f)
+    Row(
+        modifier = modifier.height(22.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        bars.forEachIndexed { idx, peak ->
+            val phase by infinite.animateFloat(
+                initialValue = 0.25f,
+                targetValue = peak,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(460 + idx * 95, easing = EaseInOutSine),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "wave_$idx"
+            )
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .height((22f * phase).dp.coerceAtLeast(5.dp))
+                    .clip(Capsule())
+                    .background(Color(0xCC34C759))
+            )
+        }
     }
 }
 
@@ -606,26 +706,43 @@ private fun CallWallpaperBackdrop(
         )
     }
     val scrimAlpha = when {
-        brightnessPct >= 150 -> 0.24f
-        brightnessPct > 100 -> 0.56f - ((brightnessPct - 100) / 50f) * 0.32f
-        else -> 0.56f + ((100 - brightnessPct) / 60f) * 0.30f
-    }.coerceIn(0.20f, 0.88f)
+        brightnessPct >= 150 -> 0.22f
+        brightnessPct > 100 -> 0.50f - ((brightnessPct - 100) / 50f) * 0.28f
+        else -> 0.50f + ((100 - brightnessPct) / 60f) * 0.30f
+    }.coerceIn(0.18f, 0.85f)
+
+    val inf = rememberInfiniteTransition(label = "callAurora")
+    val drift by inf.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(12000, easing = EaseInOutSine), RepeatMode.Reverse),
+        label = "callDrift"
+    )
 
     Box(modifier = modifier) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             drawRect(
                 Brush.verticalGradient(
-                    listOf(Color(0xFF141C2B), Color(0xFF0E141F), Color(0xFF090C12))
+                    listOf(Color(0xFF142138), Color(0xFF0E1626), Color(0xFF080C16))
                 )
             )
             drawCircle(
                 brush = Brush.radialGradient(
-                    listOf(Color(0x403B82F6), Color.Transparent),
-                    center = Offset(size.width * 0.2f, size.height * 0.2f),
-                    radius = size.maxDimension * 0.55f
+                    listOf(Color(0x703B82F6), Color.Transparent),
+                    center = Offset(size.width * (0.20f + 0.16f * drift), size.height * 0.22f),
+                    radius = size.maxDimension * 0.58f
                 ),
-                center = Offset(size.width * 0.2f, size.height * 0.2f),
-                radius = size.maxDimension * 0.55f
+                center = Offset(size.width * (0.20f + 0.16f * drift), size.height * 0.22f),
+                radius = size.maxDimension * 0.58f
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    listOf(Color(0x5506B6D4), Color.Transparent),
+                    center = Offset(size.width * (0.82f - 0.18f * drift), size.height * 0.78f),
+                    radius = size.maxDimension * 0.52f
+                ),
+                center = Offset(size.width * (0.82f - 0.18f * drift), size.height * 0.78f),
+                radius = size.maxDimension * 0.52f
             )
         }
 
@@ -690,7 +807,7 @@ private fun CallWallpaperBackdrop(
                         listOf(
                             Color.Black.copy(alpha = scrimAlpha * 0.85f),
                             Color.Black.copy(alpha = scrimAlpha),
-                            Color.Black.copy(alpha = (scrimAlpha + 0.16f).coerceAtMost(0.92f))
+                            Color.Black.copy(alpha = (scrimAlpha + 0.14f).coerceAtMost(0.90f))
                         )
                     )
                 )
@@ -705,7 +822,7 @@ private fun CallStatusGlassPill(
     isMuted: Boolean,
     isOnHold: Boolean,
     isRecording: Boolean,
-    hazeState: HazeState
+    backdrop: Backdrop
 ) {
     val label = when {
         mode == CallScreenMode.INCOMING -> "Incoming Call"
@@ -725,19 +842,22 @@ private fun CallStatusGlassPill(
     val dotAlpha by pulseTransition.animateFloat(
         initialValue = 0.45f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(750, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        animationSpec = infiniteRepeatable(tween(720, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "dotAlpha"
     )
 
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(22.dp))
-            .hazeGlass(
-                input = HazeInput.Sources(hazeState),
-                style = DialerGlassStyles.rememberCallOverlayGlass(dotColor.copy(alpha = 0.16f), 22.dp),
-                performanceMode = HazePerformanceMode.Balanced
+            .liquidGlassCallSurface(
+                backdrop = backdrop,
+                shape = Capsule(),
+                tintColor = dotColor.copy(alpha = 0.18f),
+                surfaceColor = Color(0x52121928),
+                blurRadius = 10.dp,
+                lensHeight = 10.dp,
+                lensAmount = 16.dp,
+                shadowRadius = 10.dp
             )
-            .border(0.75.dp, Color(0x47FFFFFF), RoundedCornerShape(22.dp))
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -763,24 +883,43 @@ private fun CallMiniGlassButton(
     label: String,
     active: Boolean,
     activeColor: Color = Color(0xFF4C9AFF),
-    hazeState: HazeState,
+    backdrop: Backdrop,
     onClick: () -> Unit
 ) {
+    val scope = rememberCoroutineScope()
+    val highlight = remember(scope) { InteractiveHighlight(scope) }
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.90f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.6f),
+        label = "miniCallBtnScale"
+    )
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             modifier = Modifier
-                .size(56.dp)
-                .clip(CircleShape)
-                .hazeGlass(
-                    input = HazeInput.Sources(hazeState),
-                    style = DialerGlassStyles.rememberCallOverlayGlass(
-                        if (active) activeColor.copy(alpha = 0.42f) else Color(0x22FFFFFF),
-                        28.dp
-                    ),
-                    performanceMode = HazePerformanceMode.Balanced
+                .size(58.dp)
+                .graphicsLayer {
+                    scaleX = scale + 0.05f * highlight.pressProgress
+                    scaleY = scale + 0.05f * highlight.pressProgress
+                }
+                .liquidGlassCallSurface(
+                    backdrop = backdrop,
+                    shape = Capsule(),
+                    tintColor = if (active) activeColor.copy(alpha = 0.45f) else Color.Unspecified,
+                    surfaceColor = Color(0x45121A2B),
+                    blurRadius = 10.dp,
+                    lensHeight = 14.dp,
+                    lensAmount = 20.dp,
+                    shadowRadius = 10.dp
                 )
-                .border(0.8.dp, Color(0x47FFFFFF), CircleShape)
-                .clickable(onClick = onClick)
+                .then(highlight.modifier)
+                .then(highlight.gestureModifier)
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = onClick
+                )
                 .semantics { contentDescription = label },
             contentAlignment = Alignment.Center
         ) {
@@ -792,7 +931,7 @@ private fun CallMiniGlassButton(
             )
         }
         Spacer(Modifier.height(6.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium, color = Color(0xE0FFFFFF))
+        Text(label, style = MaterialTheme.typography.labelMedium, color = Color(0xE6FFFFFF))
     }
 }
 
@@ -808,14 +947,14 @@ private fun CallDockButton(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) 0.90f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        targetValue = if (pressed && enabled) 0.88f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.6f),
         label = "dockBtnScale"
     )
     val bg = when {
         active && activeColor == Color.White -> Color.White
         active -> activeColor
-        else -> Color(0x26FFFFFF)
+        else -> Color(0x28FFFFFF)
     }
     val fg = if (active && activeColor == Color.White) Color(0xFF0E1626) else Color.White
 
@@ -826,10 +965,13 @@ private fun CallDockButton(
         Box(
             modifier = Modifier
                 .size(56.dp)
-                .scale(scale)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
                 .clip(CircleShape)
                 .background(bg)
-                .border(0.75.dp, Color(0x40FFFFFF), CircleShape)
+                .border(0.8.dp, Color(0x47FFFFFF), CircleShape)
                 .clickable(
                     enabled = enabled,
                     interactionSource = interaction,
@@ -858,7 +1000,7 @@ private fun CallDockButton(
 
 @Composable
 fun SlideToAnswerTrack(
-    hazeState: HazeState,
+    backdrop: Backdrop,
     onAnswered: () -> Unit,
     modifier: Modifier = Modifier,
     promptLabel: String = "Slide to answer"
@@ -868,16 +1010,27 @@ fun SlideToAnswerTrack(
     var dragPx by remember { mutableFloatStateOf(0f) }
     var triggeredHaptic by remember { mutableStateOf(false) }
 
+    val shimmerInf = rememberInfiniteTransition(label = "slideShimmer")
+    val shimmerAlpha by shimmerInf.animateFloat(
+        initialValue = 0.55f,
+        targetValue = 0.98f,
+        animationSpec = infiniteRepeatable(tween(1100, easing = EaseInOutSine), RepeatMode.Reverse),
+        label = "shimmerA"
+    )
+
     BoxWithConstraints(
         modifier = modifier
             .height(64.dp)
-            .clip(RoundedCornerShape(32.dp))
-            .hazeGlass(
-                input = HazeInput.Sources(hazeState),
-                style = DialerGlassStyles.rememberCallOverlayGlass(Color(0x3828B450), 32.dp),
-                performanceMode = HazePerformanceMode.Balanced
+            .liquidGlassCallSurface(
+                backdrop = backdrop,
+                shape = Capsule(),
+                tintColor = Color(0x3D28B450),
+                surfaceColor = Color(0x52121A26),
+                blurRadius = 12.dp,
+                lensHeight = 14.dp,
+                lensAmount = 22.dp,
+                shadowRadius = 14.dp
             )
-            .border(0.9.dp, Color(0x52FFFFFF), RoundedCornerShape(32.dp))
             .padding(5.dp),
         contentAlignment = Alignment.CenterStart
     ) {
@@ -885,7 +1038,7 @@ fun SlideToAnswerTrack(
         val maxPx = (constraints.maxWidth.toFloat() - thumbPx).coerceAtLeast(1f)
         val animatedDrag by animateFloatAsState(
             targetValue = dragPx,
-            animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.78f),
+            animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.72f),
             label = "slideAnswer"
         )
         val progress = (animatedDrag / maxPx).coerceIn(0f, 1f)
@@ -893,7 +1046,7 @@ fun SlideToAnswerTrack(
         Text(
             text = promptLabel,
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
-            color = Color.White.copy(alpha = (1f - progress * 1.4f).coerceIn(0f, 0.92f)),
+            color = Color.White.copy(alpha = (shimmerAlpha * (1f - progress * 1.4f)).coerceIn(0f, 0.98f)),
             modifier = Modifier.align(Alignment.Center).padding(start = 26.dp)
         )
 
@@ -903,6 +1056,7 @@ fun SlideToAnswerTrack(
                 .size(54.dp)
                 .clip(CircleShape)
                 .background(Color(0xFF28B450))
+                .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
                 .pointerInput(maxPx) {
                     detectHorizontalDragGestures(
                         onDragEnd = {
