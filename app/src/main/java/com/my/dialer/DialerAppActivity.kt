@@ -1,0 +1,376 @@
+package com.my.dialer
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.RingtoneManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.OpenableColumns
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import com.my.dialer.data.ContactDetailTarget
+import com.my.dialer.data.DialerFormatter
+import com.my.dialer.data.DialerPreferences
+import com.my.dialer.data.DialerTab
+import com.my.dialer.data.ThemeMode
+import com.my.dialer.telecom.CallPlacementResult
+import com.my.dialer.telecom.CustomRingtonePlayer
+import com.my.dialer.telecom.DialerInCallService
+import com.my.dialer.telecom.TelecomHelper
+import com.my.dialer.ui.screens.MainDialerScaffold
+import com.my.dialer.ui.theme.PremiumDialerTheme
+import com.my.dialer.ui.viewmodel.DialerViewModel
+
+class DialerAppActivity : ComponentActivity() {
+    private val viewModel: DialerViewModel by viewModels()
+
+    private var pendingCallNumber: String? = null
+    private var requestedEssentialOnce = false
+
+    private val essentialPermissionsLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        viewModel.refreshData()
+    }
+
+    private val callPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val num = pendingCallNumber
+        pendingCallNumber = null
+        if (granted && !num.isNullOrBlank()) {
+            executeCall(num)
+        } else if (!granted) {
+            viewModel.showToast("Phone permission is needed to place calls directly")
+        }
+    }
+
+    private val defaultDialerLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        viewModel.syncPreferencesAndStatus()
+        if (TelecomHelper.isDefaultDialer(this)) {
+            viewModel.showToast("Set as Default Phone App")
+        }
+    }
+
+    private val pickCallBgLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> handleMediaPicked(uri, MediaTarget.CALL_BG) }
+
+    private val pickAppBgLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> handleMediaPicked(uri, MediaTarget.APP_BG) }
+
+    private val pickPopupBgLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> handleMediaPicked(uri, MediaTarget.POPUP_BG) }
+
+    private val pickRingtoneFileLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            val title = resolveAudioDisplayName(uri)
+            DialerPreferences.setCustomRingtone(this, uri.toString(), title)
+            viewModel.syncPreferencesAndStatus()
+            viewModel.showToast("Ringtone set: $title")
+        }
+    }
+
+    private val pickSystemRingtoneLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            val pickedUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                result.data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                result.data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+            }
+            if (pickedUri != null) {
+                val title = resolveAudioDisplayName(pickedUri)
+                DialerPreferences.setCustomRingtone(this, pickedUri.toString(), title)
+                viewModel.syncPreferencesAndStatus()
+                viewModel.showToast("Ringtone set: $title")
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        DialerPreferences.ensureInitialized(this)
+        DialerPreferences.applySavedTheme(this)
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+
+        handleIncomingIntent(intent)
+        requestedEssentialOnce = savedInstanceState?.getBoolean("requested_essential_once", false) ?: false
+        if (!requestedEssentialOnce) {
+            requestedEssentialOnce = true
+            requestEssentialPermissions()
+        }
+
+        setContent {
+            val state by viewModel.uiState.collectAsState()
+            val isDark = when (state.themeMode) {
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+            }
+
+            LaunchedEffect(isDark) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (isDark) {
+                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                    },
+                    navigationBarStyle = if (isDark) {
+                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                    }
+                )
+            }
+
+            PremiumDialerTheme(themeMode = state.themeMode) {
+                MainDialerScaffold(
+                    state = state,
+                    viewModel = viewModel,
+                    onRequestPermissions = ::requestEssentialPermissions,
+                    onRequestDefaultDialer = ::requestDefaultDialer,
+                    onOpenOverlayPermission = ::openOverlaySettings,
+                    onOpenUsageAccess = ::openUsageAccessSettings,
+                    onInitiateCall = { name, phone, photoUri -> initiateCall(name, phone, photoUri) },
+                    onConfirmCallNow = { _, phone, _ -> executeCall(phone) },
+                    onCallVoicemail = ::callVoicemail,
+                    onSpeedDial = ::dialSpeedSlot,
+                    onSendSms = { phone -> TelecomHelper.sendSms(this, phone) },
+                    onShareContact = { name, phone -> TelecomHelper.shareContact(this, name, phone) },
+                    onCopyNumber = { phone ->
+                        TelecomHelper.copyToClipboard(this, "phone", phone)
+                        viewModel.showToast("Number copied")
+                    },
+                    onAddContact = { phone -> TelecomHelper.insertContact(this, phone) },
+                    onEditSystemContact = { id -> TelecomHelper.viewOrEditSystemContact(this, id) },
+                    onPickCallBg = { launchSafely { pickCallBgLauncher.launch(arrayOf("image/*", "video/*")) } },
+                    onPickAppBg = { launchSafely { pickAppBgLauncher.launch(arrayOf("image/*", "video/*")) } },
+                    onPickPopupBg = { launchSafely { pickPopupBgLauncher.launch(arrayOf("image/*")) } },
+                    onPickRingtoneFile = {
+                        CustomRingtonePlayer.stop()
+                        launchSafely { pickRingtoneFileLauncher.launch(arrayOf("audio/*")) }
+                    },
+                    onPickSystemRingtone = ::openSystemRingtonePicker,
+                    onPreviewRingtone = ::previewCurrentRingtone,
+                    onStopRingtonePreview = { CustomRingtonePlayer.stop() }
+                )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        viewModel.refreshData()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean("requested_essential_once", requestedEssentialOnce)
+    }
+
+    override fun onDestroy() {
+        CustomRingtonePlayer.stop()
+        super.onDestroy()
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (data.scheme == "tel") {
+            val num = DialerFormatter.normalizeNumber(data.schemeSpecificPart.orEmpty())
+            if (num.isNotEmpty()) {
+                viewModel.setDialedNumber(num)
+                viewModel.selectTab(DialerTab.KEYPAD)
+            }
+        }
+    }
+
+    /**
+     * Requests only core calling/contacts/call-log permissions upfront.
+     * RECORD_AUDIO is requested just-in-time when the user taps Record during a call.
+     */
+    private fun requestEssentialPermissions() {
+        val required = mutableListOf(
+            Manifest.permission.CALL_PHONE,
+            Manifest.permission.READ_PHONE_STATE,
+            Manifest.permission.READ_CALL_LOG,
+            Manifest.permission.READ_CONTACTS,
+            Manifest.permission.ANSWER_PHONE_CALLS
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            required.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        val missing = required.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isNotEmpty()) {
+            essentialPermissionsLauncher.launch(missing.toTypedArray())
+        }
+    }
+
+    private fun requestDefaultDialer() {
+        if (TelecomHelper.isDefaultDialer(this)) {
+            viewModel.showToast("Already set as Default Phone App")
+            return
+        }
+        val intent = TelecomHelper.createDefaultDialerIntent(this)
+        if (intent != null) {
+            runCatching { defaultDialerLauncher.launch(intent) }
+                .onFailure { viewModel.showToast("Open Settings > Default apps > Phone app") }
+        } else {
+            viewModel.showToast("Open Settings > Default apps > Phone app")
+        }
+    }
+
+    private fun initiateCall(name: String, phone: String, photoUri: String?) {
+        val normalized = DialerFormatter.normalizeNumber(phone)
+        if (!DialerFormatter.isValidDialableNumber(normalized)) {
+            viewModel.showToast("Enter a valid phone number")
+            return
+        }
+        if (DialerPreferences.isSwipeConfirmCallEnabled(this) || DialerPreferences.isBlocked(this, normalized)) {
+            viewModel.requestConfirmCall(ContactDetailTarget(name, normalized, photoUri))
+            return
+        }
+        executeCall(normalized)
+    }
+
+    private fun executeCall(rawNumber: String) {
+        when (TelecomHelper.placeCall(this, rawNumber)) {
+            CallPlacementResult.PLACED -> Unit
+            CallPlacementResult.NEEDS_PERMISSION -> {
+                pendingCallNumber = rawNumber
+                callPermissionLauncher.launch(Manifest.permission.CALL_PHONE)
+            }
+            CallPlacementResult.INVALID_NUMBER -> viewModel.showToast("Enter a valid phone number")
+            CallPlacementResult.FAILED -> TelecomHelper.openDialerIntent(this, rawNumber)
+        }
+    }
+
+    private fun callVoicemail() {
+        when (TelecomHelper.callVoicemail(this)) {
+            CallPlacementResult.PLACED -> Unit
+            CallPlacementResult.NEEDS_PERMISSION -> callPermissionLauncher.launch(Manifest.permission.CALL_PHONE)
+            else -> viewModel.showToast("No voicemail number configured")
+        }
+    }
+
+    private fun dialSpeedSlot(digit: String) {
+        val assigned = DialerPreferences.getSpeedDial(this, digit)
+        if (assigned.isNotBlank()) {
+            initiateCall("", assigned, null)
+        } else {
+            viewModel.showToast("No speed dial assigned for $digit")
+        }
+    }
+
+    private fun openOverlaySettings() {
+        runCatching {
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        }.onFailure { viewModel.showToast("Unable to open overlay settings") }
+    }
+
+    private fun openUsageAccessSettings() {
+        runCatching {
+            startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+        }.onFailure { viewModel.showToast("Unable to open usage access settings") }
+    }
+
+    private fun openSystemRingtonePicker() {
+        CustomRingtonePlayer.stop()
+        val existing = DialerPreferences.getCustomRingtoneUri(this)?.let { runCatching { Uri.parse(it) }.getOrNull() }
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+        val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+            putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_RINGTONE)
+            putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Select Custom Ringtone")
+            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+            putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existing)
+        }
+        launchSafely { pickSystemRingtoneLauncher.launch(intent) }
+    }
+
+    private fun previewCurrentRingtone() {
+        if (CustomRingtonePlayer.isPlaying) {
+            CustomRingtonePlayer.stop()
+            viewModel.showToast("Ringtone preview stopped")
+            return
+        }
+        val uri = DialerPreferences.getCustomRingtoneUri(this)
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)?.toString()
+        if (!uri.isNullOrBlank()) {
+            val ok = CustomRingtonePlayer.preview(this, uri)
+            viewModel.showToast(if (ok) "Playing: ${DialerPreferences.getCustomRingtoneName(this)}" else "Unable to play ringtone")
+        }
+    }
+
+    private fun handleMediaPicked(uri: Uri?, target: MediaTarget) {
+        if (uri == null) return
+        runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        val mime = contentResolver.getType(uri).orEmpty().lowercase()
+        val isVideo = mime.startsWith("video/") ||
+            uri.toString().lowercase().let { it.endsWith(".mp4") || it.endsWith(".mkv") || it.endsWith(".webm") }
+        when (target) {
+            MediaTarget.CALL_BG -> {
+                DialerPreferences.setCallBg(this, uri.toString(), isVideo)
+                viewModel.showToast(if (isVideo) "Call video wallpaper set" else "Call wallpaper set")
+            }
+            MediaTarget.APP_BG -> {
+                DialerPreferences.setAppBg(this, uri.toString(), isVideo)
+                viewModel.showToast(if (isVideo) "App video wallpaper set" else "App wallpaper set")
+            }
+            MediaTarget.POPUP_BG -> {
+                DialerPreferences.setPopupBg(this, uri.toString())
+                DialerInCallService.refreshNotificationFromUi(this)
+                viewModel.showToast("Popup background updated")
+            }
+        }
+        viewModel.syncPreferencesAndStatus()
+    }
+
+    private fun resolveAudioDisplayName(uri: Uri): String {
+        runCatching {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val name = c.getString(0)?.trim()
+                    if (!name.isNullOrBlank()) return name
+                }
+            }
+        }
+        runCatching {
+            val title = RingtoneManager.getRingtone(this, uri)?.getTitle(this)?.trim()
+            if (!title.isNullOrBlank()) return title
+        }
+        return uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: "Custom Ringtone"
+    }
+
+    private fun launchSafely(block: () -> Unit) {
+        runCatching(block).onFailure { viewModel.showToast("Picker unavailable on this device") }
+    }
+
+    private enum class MediaTarget { CALL_BG, APP_BG, POPUP_BG }
+}
