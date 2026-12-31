@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:clipChildren="false"
+    android:clipToPadding="false"
+    android:paddingHorizontal="20dp">
+
+    <com.example.liquidglass.LiquidGlassView
+        android:id="@+id/glassToastContainer"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:elevation="14dp"
+        app:adaptiveTint="true"
+        app:bevelWidth="12dp"
+        app:cornerRadius="24dp"
+        app:dispersionStrength="0.06"
+        app:glassMaterial="regular"
+        app:glassTint="@color/glass_toast_tint"
+        app:glassTintStrength="0.82"
+        app:refractionHeight="6dp"
+        app:sensorHighlight="true">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="18dp"
+            android:paddingVertical="11dp">
+
+            <ImageView
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:layout_marginEnd="8dp"
+                android:src="@drawable/ic_info"
+                android:tint="@color/primary_blue"
+                android:contentDescription="@null" />
+
+            <TextView
+                android:id="@+id/tvGlassToastMessage"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:maxWidth="280dp"
+                android:textColor="@color/text_primary"
+                android:textSize="13.5sp"
+                android:fontFamily="sans-serif-medium" />
+        </LinearLayout>
+    </com.example.liquidglass.LiquidGlassView>
+</FrameLayout>

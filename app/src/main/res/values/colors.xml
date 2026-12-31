@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg_primary">#FFFFFF</color>
+    <color name="bg_secondary">#F5F7FB</color>
+    <color name="bg_surface">#FFFFFF</color>
+    <color name="bg_surface_elevated">#F7F9FC</color>
+
+    <color name="glass_card_tint">#F8FFFFFF</color>
+    <color name="glass_dialog_tint">#FCFFFFFF</color>
+    <color name="glass_toast_tint">#F8FFFFFF</color>
+
+    <!-- Simple Premium iOS White & Blue Palette -->
+    <color name="primary_blue">#007AFF</color>
+    <color name="primary_blue_pressed">#005ECB</color>
+    <color name="primary_blue_soft">#EBF4FF</color>
+    <color name="primary_blue_ring">#C5DFFF</color>
+
+    <color name="text_primary">#0B1220</color>
+    <color name="text_secondary">#64748B</color>
+    <color name="text_tertiary">#94A3B8</color>
+    <color name="text_on_primary">#FFFFFF</color>
+
+    <color name="divider">#E8EDF5</color>
+    <color name="chip_unselected_bg">#F1F5FA</color>
+    <color name="keypad_button_bg">#F3F6FB</color>
+    <color name="keypad_button_pressed">#E2EBF8</color>
+
+    <!-- Floating iOS Pill Bottom Tab Bar -->
+    <color name="nav_bg">#FAFFFFFF</color>
+    <color name="nav_border">#E3EAF5</color>
+    <color name="nav_shadow">#1A0F172A</color>
+    <color name="nav_active">#007AFF</color>
+    <color name="nav_inactive">#1C1C1E</color>
+
+    <color name="call_missed">#FF3B30</color>
+    <color name="call_incoming">#34C759</color>
+    <color name="call_outgoing">#007AFF</color>
+    <color name="danger_red">#FF3B30</color>
+    <color name="danger_red_pressed">#D70015</color>
+    <color name="warning_amber">#FF9500</color>
+    <color name="frosted_row_bg">#FFFFFF</color>
+    <color name="frosted_row_stroke">#E9EEF6</color>
+</resources>
