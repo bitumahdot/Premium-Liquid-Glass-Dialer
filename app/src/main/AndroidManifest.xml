@@ -75,7 +75,7 @@
             android:exported="false"
             android:launchMode="singleInstance"
             android:showWhenLocked="true"
-            android:taskAffinity="com.my.dialer.incall"
+            android:taskAffinity="${applicationId}.incall"
             android:theme="@style/Theme.PremiumDialer.CallScreen"
             android:turnScreenOn="true" />
 
@@ -99,11 +99,11 @@
             android:name=".telecom.CallActionReceiver"
             android:exported="false">
             <intent-filter>
-                <action android:name="com.my.dialer.action.CALL_HANGUP" />
-                <action android:name="com.my.dialer.action.CALL_ANSWER" />
-                <action android:name="com.my.dialer.action.CALL_TOGGLE_SPEAKER" />
-                <action android:name="com.my.dialer.action.CALL_TOGGLE_MUTE" />
-                <action android:name="com.my.dialer.action.CALL_REMINDER" />
+                <action android:name="${applicationId}.action.CALL_HANGUP" />
+                <action android:name="${applicationId}.action.CALL_ANSWER" />
+                <action android:name="${applicationId}.action.CALL_TOGGLE_SPEAKER" />
+                <action android:name="${applicationId}.action.CALL_TOGGLE_MUTE" />
+                <action android:name="${applicationId}.action.CALL_REMINDER" />
             </intent-filter>
         </receiver>
     </application>

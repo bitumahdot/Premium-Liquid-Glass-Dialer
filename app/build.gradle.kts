@@ -25,6 +25,21 @@ android {
         }
     }
 
+    flavorDimensions += "edition"
+    productFlavors {
+        create("original") {
+            dimension = "edition"
+            applicationId = "com.my.dialer"
+            resValue("string", "app_name", "Premium Dialer")
+        }
+        create("prism") {
+            dimension = "edition"
+            applicationId = "com.my.dialer.prism"
+            resValue("string", "app_name", "Prism Dialer")
+            versionNameSuffix = "-prism"
+        }
+    }
+
     val keystorePath = System.getenv("KEYSTORE_PATH")
     val keystorePassword = System.getenv("KEYSTORE_PASSWORD")
     val keyAlias = System.getenv("KEY_ALIAS")
@@ -71,6 +86,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        resValues = true
     }
 
     packaging {
@@ -111,9 +127,10 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.core)
 
-    // Official Kyant0/AndroidLiquidGlass (Backdrop 2.0.2 + Shapes 1.2.1) for real Liquid Glass refraction, lens dispersion, and blur
-    implementation(libs.kyant.backdrop)
-    implementation(libs.kyant.shapes)
+    // Flavor-isolated Liquid Glass engines so both APKs ship cleanly side-by-side
+    "originalImplementation"(libs.kyant.backdrop)
+    "originalImplementation"(libs.kyant.shapes)
+    "prismImplementation"(libs.prismal.agsl)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 

@@ -8,6 +8,7 @@ lifecycle = "2.11.1"
 coroutines = "1.10.2"
 kyantBackdrop = "2.0.2"
 kyantShapes = "1.2.1"
+prismal = "v1.0.9"
 junit = "4.13.2"
 
 [libraries]
@@ -32,6 +33,7 @@ kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-cor
 
 kyant-backdrop = { group = "io.github.kyant0", name = "backdrop", version.ref = "kyantBackdrop" }
 kyant-shapes = { group = "io.github.kyant0", name = "shapes", version.ref = "kyantShapes" }
+prismal-agsl = { group = "com.github.styropyr0.PrismalAGSL", name = "Prismal", version.ref = "prismal" }
 
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 

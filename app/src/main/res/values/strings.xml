@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Premium Dialer</string>
-    <string name="app_version">Version 1.0.0</string>
+    <string name="app_version">Version 2.0.0</string>
 
     <string name="nav_dialer">Dialer</string>
     <string name="nav_recents">Recents</string>

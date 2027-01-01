@@ -3,6 +3,7 @@ package com.my.dialer.telecom
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.my.dialer.BuildConfig
 
 class CallActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
@@ -25,10 +26,10 @@ class CallActionReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        const val ACTION_HANGUP = "com.my.dialer.action.CALL_HANGUP"
-        const val ACTION_ANSWER = "com.my.dialer.action.CALL_ANSWER"
-        const val ACTION_TOGGLE_SPEAKER = "com.my.dialer.action.CALL_TOGGLE_SPEAKER"
-        const val ACTION_TOGGLE_MUTE = "com.my.dialer.action.CALL_TOGGLE_MUTE"
-        const val ACTION_CALL_REMINDER = "com.my.dialer.action.CALL_REMINDER"
+        const val ACTION_HANGUP = "${BuildConfig.APPLICATION_ID}.action.CALL_HANGUP"
+        const val ACTION_ANSWER = "${BuildConfig.APPLICATION_ID}.action.CALL_ANSWER"
+        const val ACTION_TOGGLE_SPEAKER = "${BuildConfig.APPLICATION_ID}.action.CALL_TOGGLE_SPEAKER"
+        const val ACTION_TOGGLE_MUTE = "${BuildConfig.APPLICATION_ID}.action.CALL_TOGGLE_MUTE"
+        const val ACTION_CALL_REMINDER = "${BuildConfig.APPLICATION_ID}.action.CALL_REMINDER"
     }
 }

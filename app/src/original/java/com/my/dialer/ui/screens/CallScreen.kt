@@ -152,13 +152,21 @@ data class CallScreenUiModel(
     }
 }
 
-private class MorphClipShape(
-    private val left: Float,
-    private val top: Float,
-    private val right: Float,
-    private val bottom: Float,
-    private val radius: Float
-) : Shape {
+private class ReusableMorphClipShape : Shape {
+    private var left = 0f
+    private var top = 0f
+    private var right = 1f
+    private var bottom = 1f
+    private var radius = 0f
+
+    fun update(l: Float, t: Float, r: Float, b: Float, rad: Float) {
+        left = l
+        top = t
+        right = r
+        bottom = b
+        radius = rad
+    }
+
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
         val l = left.coerceIn(0f, (size.width - 1f).coerceAtLeast(0f))
         val t = top.coerceIn(0f, (size.height - 1f).coerceAtLeast(0f))
@@ -203,56 +211,58 @@ fun CallScreen(
     var dtmfBuffer by remember { mutableStateOf("") }
     var elapsedSeconds by remember { mutableLongStateOf(0L) }
 
-    // Popup <-> Fullscreen shared-progress morph (exact FullScreenTransitionController.kt math!)
-    var morphProgress by remember { mutableFloatStateOf(if (model.isFromPopup) 0f else 1f) }
-    var morphTarget by remember(model.isFromPopup, model.isCollapsingToPopup) {
-        mutableFloatStateOf(if (model.isCollapsingToPopup) 0f else 1f)
-    }
-    val animMorph by animateFloatAsState(
-        targetValue = morphTarget,
-        animationSpec = tween(
-            durationMillis = if (model.isCollapsingToPopup) 340 else 420,
-            easing = LinearEasing
-        ),
-        finishedListener = { finalVal ->
-            if (model.isCollapsingToPopup && finalVal <= 0.01f) {
-                onCollapseAnimationFinished()
-            }
-        },
-        label = "popupMorph"
-    )
+    // Popup <-> Fullscreen shared-progress morph (uses Animatable so 0->1 and 1->0 ALWAYS run!)
+    val morphAnim = remember { androidx.compose.animation.core.Animatable(if (model.isFromPopup) 0f else 1f) }
 
-    // Keep entrance choreography alive for normal (non-popup) launch
+    // Rich staggered entrance choreography for normal (non-popup) launch
     var entranceReady by remember { mutableStateOf(model.isFromPopup) }
-    val headerEntrance by animateFloatAsState(
-        targetValue = if (entranceReady) 1f else 0f,
-        animationSpec = tween(420, easing = FastOutSlowInEasing),
-        label = "headerEntrance"
-    )
-    val controlsEntrance by animateFloatAsState(
+    val statusEntrance by animateFloatAsState(
         targetValue = if (entranceReady) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
-        label = "controlsEntrance"
+        label = "statusEntrance"
+    )
+    val nameEntrance by animateFloatAsState(
+        targetValue = if (entranceReady) 1f else 0f,
+        animationSpec = tween(420, delayMillis = 60, easing = FastOutSlowInEasing),
+        label = "nameEntrance"
+    )
+    val utilsEntrance by animateFloatAsState(
+        targetValue = if (entranceReady) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMediumLow),
+        label = "utilsEntrance"
+    )
+    val actionsEntrance by animateFloatAsState(
+        targetValue = if (entranceReady) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessLow),
+        label = "actionsEntrance"
     )
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(model.isFromPopup) {
         if (model.isFromPopup) {
-            morphProgress = 0f
-            morphTarget = 1f
+            morphAnim.snapTo(0f)
             onPopupTakeoverReady()
+            morphAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(dampingRatio = 0.84f, stiffness = 240f)
+            )
+            entranceReady = true
         } else {
-            delay(40L)
+            delay(35L)
             entranceReady = true
         }
     }
 
     LaunchedEffect(model.isCollapsingToPopup) {
         if (model.isCollapsingToPopup) {
-            morphTarget = 0f
+            morphAnim.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
+            )
+            onCollapseAnimationFinished()
         }
     }
 
-    val p = if (model.isFromPopup || model.isCollapsingToPopup) animMorph.coerceIn(0f, 1f) else morphProgress
+    val p = if (model.isFromPopup || model.isCollapsingToPopup) morphAnim.value.coerceIn(0f, 1f) else 1f
 
     LaunchedEffect(model.mode, model.callStartMs, model.onHold) {
         if (model.mode == CallScreenMode.ACTIVE && !model.onHold) {
@@ -288,39 +298,80 @@ fun CallScreen(
         val curRad = with(density) { CallMotionTokens.POPUP_CORNER_DP.dp.toPx() } * (1f - radE)
 
         val isMorphing = p < 0.995f
+        val morphClipShape = remember { ReusableMorphClipShape() }
+        if (isMorphing) {
+            morphClipShape.update(curL, curT, curR, curB, curRad)
+        }
 
         // Subtle dimming scrim behind expanding popup surface
         if (isMorphing) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0xFF05070C).copy(alpha = (p * 0.72f).coerceIn(0f, 0.72f)))
+                    .background(Color(0xFF05070C).copy(alpha = (p * 0.78f).coerceIn(0f, 0.78f)))
             )
         }
 
-        // Single continuous expanding call surface (matches FullScreenTransitionController.kt!)
+        // Single continuous expanding call surface (120fps zero-reallocation clip!)
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .then(
                     if (isMorphing) {
-                        Modifier.clip(MorphClipShape(curL, curT, curR, curB, curRad))
+                        Modifier.graphicsLayer {
+                            clip = true
+                            shape = morphClipShape
+                        }
                     } else Modifier
                 )
                 .background(Color(0xFF05070C))
         ) {
-            // LAYER 0: Exact original full-bleed Contact Poster with Ken Burns ambient drift
+            // LAYER 0A: STATIC GPU-cached backdrop for glass refraction (ZERO 120Hz blur re-rasterization!)
             CallPosterBackdrop(
                 posterUri = model.customBgUri ?: model.photoUri,
-                isVideo = model.customBgUri != null && model.customBgIsVideo,
+                isVideo = false,
                 brightnessPct = model.bgBrightnessPct,
-                morphProgress = p,
+                morphProgress = 1f,
+                animateKenBurns = false,
                 modifier = Modifier
                     .fillMaxSize()
                     .layerBackdrop(callBgBackdrop)
             )
 
-            // Foreground content matching NewProject20 activity_incoming_call.xml exact spacing
+            // LAYER 0B: LIVE animated full-bleed Contact Poster (hardware-composited Ken Burns drift + video!)
+            CallPosterBackdrop(
+                posterUri = model.customBgUri ?: model.photoUri,
+                isVideo = model.customBgUri != null && model.customBgIsVideo,
+                brightnessPct = model.bgBrightnessPct,
+                morphProgress = p,
+                animateKenBurns = true,
+                modifier = Modifier.fillMaxSize()
+            )
+
+            // Subtle ambient breathing glow behind bottom actions when incoming call rings
+            if (model.mode == CallScreenMode.INCOMING) {
+                val glowInf = rememberInfiniteTransition(label = "incomingGlow")
+                val glowAlpha by glowInf.animateFloat(
+                    initialValue = 0.14f,
+                    targetValue = 0.34f,
+                    animationSpec = infiniteRepeatable(tween(1500, easing = EaseInOutSine), RepeatMode.Reverse),
+                    label = "glowA"
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = glowAlpha }
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(Color(0x8030D158), Color.Transparent),
+                                center = Offset(fullW * 0.65f, fullH * 0.90f),
+                                radius = fullW * 0.72f
+                            )
+                        )
+                )
+            }
+
+            // Foreground content matching NewProject20 activity_incoming_call.xml EXACT layout & spacing
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -330,26 +381,29 @@ fun CallScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 // ===== TOP CONTACT POSTER HEADER (exact NewProject20 design — NO circular avatar!) =====
-                val hdrE = if (isMorphing) CallMotionTokens.primaryEaseOut.getInterpolation(CallMotionTokens.phaseProgress(p, 0.12f, 0.74f)) else headerEntrance
+                val hdrE = if (isMorphing) CallMotionTokens.primaryEaseOut.getInterpolation(CallMotionTokens.phaseProgress(p, 0.12f, 0.74f)) else nameEntrance
+                val stE = if (isMorphing) hdrE else statusEntrance
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .graphicsLayer {
-                            alpha = if (isMorphing) 0.85f + 0.15f * hdrE else hdrE
-                            translationY = -with(density) { 18.dp.toPx() } * (1f - hdrE)
-                            scaleX = 0.94f + 0.06f * hdrE
-                            scaleY = 0.94f + 0.06f * hdrE
-                        },
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    OriginalStatusGlassPill(
-                        mode = model.mode,
-                        elapsedSeconds = elapsedSeconds,
-                        isMuted = model.mutedOn,
-                        isOnHold = model.onHold,
-                        isRecording = model.isRecording,
-                        backdrop = callBgBackdrop
-                    )
+                    Box(
+                        modifier = Modifier.graphicsLayer {
+                            alpha = stE.coerceIn(0f, 1f)
+                            translationY = -with(density) { 22.dp.toPx() } * (1f - stE)
+                            scaleX = 0.86f + 0.14f * stE
+                            scaleY = 0.86f + 0.14f * stE
+                        }
+                    ) {
+                        OriginalStatusGlassPill(
+                            mode = model.mode,
+                            elapsedSeconds = elapsedSeconds,
+                            isMuted = model.mutedOn,
+                            isOnHold = model.onHold,
+                            isRecording = model.isRecording,
+                            backdrop = callBgBackdrop
+                        )
+                    }
 
                     Spacer(Modifier.height(12.dp))
 
@@ -370,15 +424,21 @@ fun CallScreen(
                                 else -> 46.sp
                             },
                             shadow = Shadow(
-                                color = Color(0x88000000),
+                                color = Color(0x99000000),
                                 offset = Offset(0f, 4f),
-                                blurRadius = 20f
+                                blurRadius = 22f
                             )
                         ),
                         color = Color.White,
                         textAlign = TextAlign.Center,
                         maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.graphicsLayer {
+                            alpha = if (isMorphing) 0.82f + 0.18f * hdrE else hdrE.coerceIn(0f, 1f)
+                            translationY = -with(density) { 16.dp.toPx() } * (1f - hdrE)
+                            scaleX = 0.92f + 0.08f * hdrE
+                            scaleY = 0.92f + 0.08f * hdrE
+                        }
                     )
 
                     Spacer(Modifier.height(6.dp))
@@ -394,33 +454,32 @@ fun CallScreen(
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
                             shadow = Shadow(
-                                color = Color(0x66000000),
+                                color = Color(0x77000000),
                                 offset = Offset(0f, 2f),
-                                blurRadius = 8f
+                                blurRadius = 10f
                             )
                         ),
-                        color = Color(0xB8FFFFFF),
-                        textAlign = TextAlign.Center
+                        color = Color(0xC7FFFFFF),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.graphicsLayer {
+                            alpha = hdrE.coerceIn(0f, 1f)
+                            translationY = with(density) { 10.dp.toPx() } * (1f - hdrE)
+                        }
                     )
                 }
 
                 Spacer(Modifier.weight(1f))
 
-                // Bottom Controls Container with original choreographed entrance
-                val ctrlE = if (isMorphing) CallMotionTokens.primaryEaseOut.getInterpolation(CallMotionTokens.phaseProgress(p, 0.24f, 0.84f)) else controlsEntrance
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .graphicsLayer {
-                            alpha = ctrlE.coerceIn(0f, 1f)
-                            translationY = with(density) { 28.dp.toPx() } * (1f - ctrlE)
-                        }
-                ) {
+                // Bottom Controls Container with staggered spring entrance
+                val utilE = if (isMorphing) CallMotionTokens.primaryEaseOut.getInterpolation(CallMotionTokens.phaseProgress(p, 0.22f, 0.82f)) else utilsEntrance
+                val actE = if (isMorphing) CallMotionTokens.primaryEaseOut.getInterpolation(CallMotionTokens.phaseProgress(p, 0.28f, 0.88f)) else actionsEntrance
+                Box(modifier = Modifier.fillMaxWidth()) {
                     AnimatedContent(
                         targetState = model.mode,
                         transitionSpec = {
-                            (fadeIn(tween(240)) + scaleIn(tween(260), initialScale = 0.95f)) togetherWith
-                                (fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.97f))
+                            (fadeIn(tween(260)) + scaleIn(spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.92f) +
+                                slideInVertically(tween(280)) { it / 8 }) togetherWith
+                                (fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.96f))
                         },
                         label = "callStateSwitch"
                     ) { mode ->
@@ -485,7 +544,13 @@ fun CallScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(bottom = 16.dp),
+                                        .padding(bottom = 16.dp)
+                                        .graphicsLayer {
+                                            alpha = utilE.coerceIn(0f, 1f)
+                                            translationY = with(density) { 26.dp.toPx() } * (1f - utilE)
+                                            scaleX = 0.92f + 0.08f * utilE
+                                            scaleY = 0.92f + 0.08f * utilE
+                                        },
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     OriginalIncomingPill(
@@ -519,7 +584,13 @@ fun CallScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(82.dp),
+                                        .height(82.dp)
+                                        .graphicsLayer {
+                                            alpha = actE.coerceIn(0f, 1f)
+                                            translationY = with(density) { 36.dp.toPx() } * (1f - actE)
+                                            scaleX = 0.90f + 0.10f * actE
+                                            scaleY = 0.90f + 0.10f * actE
+                                        },
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                                 ) {
@@ -532,39 +603,62 @@ fun CallScreen(
                                         animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
                                         label = "declineOrbScale"
                                     )
+                                    val decPulseInf = rememberInfiniteTransition(label = "decPulse")
+                                    val decRing by decPulseInf.animateFloat(
+                                        initialValue = 0f,
+                                        targetValue = 1f,
+                                        animationSpec = infiniteRepeatable(tween(1550, easing = FastOutSlowInEasing), RepeatMode.Restart),
+                                        label = "decRing"
+                                    )
                                     Box(
-                                        modifier = Modifier
-                                            .size(78.dp)
-                                            .graphicsLayer {
-                                                scaleX = decScale
-                                                scaleY = decScale
-                                            }
-                                            .liquidGlassCallSurface(
-                                                backdrop = callBgBackdrop,
-                                                shape = Capsule(),
-                                                tintColor = Color(0x8FFF3B30),
-                                                surfaceColor = Color(0x33FF3B30),
-                                                blurRadius = 10.dp,
-                                                lensHeight = 15.dp,
-                                                lensAmount = 22.dp,
-                                                shadowRadius = 14.dp
-                                            )
-                                            .then(decHighlight.modifier)
-                                            .then(decHighlight.gestureModifier)
-                                            .clickable(
-                                                interactionSource = decInteraction,
-                                                indication = null,
-                                                onClick = onDeclineOrEnd
-                                            )
-                                            .semantics { contentDescription = "Decline call" },
+                                        modifier = Modifier.size(78.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Icon(
-                                            painter = painterResource(R.drawable.ic_call_decline),
-                                            contentDescription = null,
-                                            tint = Color.White,
-                                            modifier = Modifier.size(30.dp)
+                                        Box(
+                                            modifier = Modifier
+                                                .size(78.dp)
+                                                .graphicsLayer {
+                                                    val s = 1f + decRing * 0.28f
+                                                    scaleX = s
+                                                    scaleY = s
+                                                    alpha = (1f - decRing) * 0.45f
+                                                }
+                                                .border(1.5.dp, Color(0xFFFF453A), CircleShape)
                                         )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(78.dp)
+                                                .graphicsLayer {
+                                                    scaleX = decScale
+                                                    scaleY = decScale
+                                                }
+                                                .liquidGlassCallSurface(
+                                                    backdrop = callBgBackdrop,
+                                                    shape = Capsule(),
+                                                    tintColor = Color(0x8FFF3B30),
+                                                    surfaceColor = Color(0x36FF3B30),
+                                                    blurRadius = 9.dp,
+                                                    lensHeight = 14.dp,
+                                                    lensAmount = 20.dp,
+                                                    shadowRadius = 14.dp
+                                                )
+                                                .then(decHighlight.modifier)
+                                                .then(decHighlight.gestureModifier)
+                                                .clickable(
+                                                    interactionSource = decInteraction,
+                                                    indication = null,
+                                                    onClick = onDeclineOrEnd
+                                                )
+                                                .semantics { contentDescription = "Decline call" },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                painter = painterResource(R.drawable.ic_call_decline),
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(30.dp)
+                                            )
+                                        }
                                     }
 
                                     SlideToAnswerTrack(
@@ -765,19 +859,30 @@ fun CallScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(84.dp)
+                                        .graphicsLayer {
+                                            alpha = actE.coerceIn(0f, 1f)
+                                            translationY = with(density) { 30.dp.toPx() } * (1f - actE)
+                                        }
                                         .liquidGlassCallSurface(
                                             backdrop = callBgBackdrop,
                                             shape = Capsule(),
                                             tintColor = dockTint,
                                             surfaceColor = Color(0x4D111827),
-                                            blurRadius = 14.dp,
-                                            lensHeight = 16.dp,
-                                            lensAmount = 24.dp,
-                                            shadowRadius = 20.dp
+                                            blurRadius = 11.dp,
+                                            lensHeight = 15.dp,
+                                            lensAmount = 22.dp,
+                                            shadowRadius = 18.dp
                                         )
                                         .padding(horizontal = 12.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
+                                    val endInteraction = remember { MutableInteractionSource() }
+                                    val endPressed by endInteraction.collectIsPressedAsState()
+                                    val endScale by animateFloatAsState(
+                                        targetValue = if (endPressed) 0.88f else 1f,
+                                        animationSpec = spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessMedium),
+                                        label = "endCallScale"
+                                    )
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically,
@@ -808,11 +913,20 @@ fun CallScreen(
                                         Box(
                                             modifier = Modifier
                                                 .size(58.dp)
+                                                .graphicsLayer {
+                                                    scaleX = endScale
+                                                    scaleY = endScale
+                                                }
                                                 .clip(CircleShape)
                                                 .background(
                                                     Brush.linearGradient(listOf(Color(0xFFFF5449), Color(0xFFD9261C)))
                                                 )
-                                                .clickable(onClick = onDeclineOrEnd)
+                                                .border(0.9.dp, Color(0x66FFFFFF), CircleShape)
+                                                .clickable(
+                                                    interactionSource = endInteraction,
+                                                    indication = null,
+                                                    onClick = onDeclineOrEnd
+                                                )
                                                 .semantics { contentDescription = "End call" },
                                             contentAlignment = Alignment.Center
                                         ) {
@@ -867,22 +981,30 @@ private fun CallPosterBackdrop(
     isVideo: Boolean,
     brightnessPct: Int,
     morphProgress: Float,
+    animateKenBurns: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    // Original ambient Ken Burns contact poster animation (7.5s smooth zoom & pan)
-    val inf = rememberInfiniteTransition(label = "posterKenBurns")
-    val kbT by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(7500, easing = EaseInOutSine), RepeatMode.Reverse),
-        label = "kbT"
-    )
-    val morphScale = 1.035f - 0.035f * morphProgress.coerceIn(0f, 1f)
-    val kbScale = (1.02f + 0.09f * kbT) * morphScale
-    val kbShiftY = -18f + 36f * kbT
+    // Only animate Ken Burns on the visible layer — NEVER inside layerBackdrop!
+    val kbScale: Float
+    val kbShiftY: Float
+    if (animateKenBurns) {
+        val inf = rememberInfiniteTransition(label = "posterKenBurns")
+        val kbT by inf.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(7500, easing = EaseInOutSine), RepeatMode.Reverse),
+            label = "kbT"
+        )
+        val morphScale = 1.035f - 0.035f * morphProgress.coerceIn(0f, 1f)
+        kbScale = (1.02f + 0.09f * kbT) * morphScale
+        kbShiftY = -18f + 36f * kbT
+    } else {
+        kbScale = 1.04f
+        kbShiftY = 0f
+    }
 
     val bScale = (brightnessPct / 100f).coerceIn(0.4f, 1.8f)
     val lift = if (brightnessPct > 100) (brightnessPct - 100) * 0.65f else 0f
@@ -902,11 +1024,15 @@ private fun CallPosterBackdrop(
     Box(modifier = modifier.background(Color(0xFF0A0D13))) {
         val mediaModifier = Modifier
             .fillMaxSize()
-            .graphicsLayer {
-                scaleX = kbScale
-                scaleY = kbScale
-                translationY = kbShiftY
-            }
+            .then(
+                if (animateKenBurns) {
+                    Modifier.graphicsLayer {
+                        scaleX = kbScale
+                        scaleY = kbScale
+                        translationY = kbShiftY
+                    }
+                } else Modifier
+            )
 
         if (!posterUri.isNullOrBlank()) {
             if (isVideo) {
@@ -1199,10 +1325,22 @@ private fun OriginalDockSheetButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val bg = if (active) activeBg else Color(0x24FFFFFF)
+    val bg = if (active) activeBg else Color(0x28FFFFFF)
     val fg = if (active && activeBg == Color.White) Color(0xFF0E1626) else Color.White
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.88f else 1f,
+        animationSpec = spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessMedium),
+        label = "sheetBtnScale"
+    )
     Column(
-        modifier = modifier.alpha(if (enabled) 1f else 0.36f),
+        modifier = modifier
+            .alpha(if (enabled) 1f else 0.36f)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
@@ -1210,8 +1348,13 @@ private fun OriginalDockSheetButton(
                 .size(58.dp)
                 .clip(CircleShape)
                 .background(bg)
-                .then(if (!active) Modifier.border(0.75.dp, Color(0x38FFFFFF), CircleShape) else Modifier)
-                .clickable(enabled = enabled, onClick = onClick),
+                .then(if (!active) Modifier.border(0.85.dp, Color(0x4AFFFFFF), CircleShape) else Modifier)
+                .clickable(
+                    enabled = enabled,
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = onClick
+                ),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -1231,20 +1374,40 @@ fun SlideToAnswerTrack(
     backdrop: Backdrop,
     onAnswered: () -> Unit,
     modifier: Modifier = Modifier,
-    promptLabel: String = "Slide to answer ››"
+    promptLabel: String = "Slide to answer"
 ) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     var dragPx by remember { mutableFloatStateOf(0f) }
     var triggeredHaptic by remember { mutableStateOf(false) }
 
-    val shimmerInf = rememberInfiniteTransition(label = "slideShimmer")
-    val shimmerAlpha by shimmerInf.animateFloat(
-        initialValue = 0.45f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(tween(1200), RepeatMode.Reverse),
-        label = "shimmerA"
+    val animInf = rememberInfiniteTransition(label = "slideAlive")
+    val sonar1 by animInf.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1550, easing = FastOutSlowInEasing), RepeatMode.Restart),
+        label = "sonar1"
     )
+    val sonar2 by animInf.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1550, delayMillis = 775, easing = FastOutSlowInEasing), RepeatMode.Restart),
+        label = "sonar2"
+    )
+    val chevronPhase by animInf.animateFloat(
+        initialValue = 0f,
+        targetValue = 3f,
+        animationSpec = infiniteRepeatable(tween(1200, easing = LinearEasing), RepeatMode.Restart),
+        label = "chevronPhase"
+    )
+    val thumbBreath by animInf.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1100, easing = EaseInOutSine), RepeatMode.Reverse),
+        label = "thumbBreath"
+    )
+
+    val cleanLabel = promptLabel.replace("›", "").trim()
 
     BoxWithConstraints(
         modifier = modifier
@@ -1252,11 +1415,11 @@ fun SlideToAnswerTrack(
             .liquidGlassCallSurface(
                 backdrop = backdrop,
                 shape = Capsule(),
-                tintColor = Color(0x2E30D158),
-                surfaceColor = Color(0x2B0E1814),
-                blurRadius = 10.dp,
-                lensHeight = 15.dp,
-                lensAmount = 22.dp,
+                tintColor = Color(0x3230D158),
+                surfaceColor = Color(0x2F0D1B14),
+                blurRadius = 9.dp,
+                lensHeight = 14.dp,
+                lensAmount = 20.dp,
                 shadowRadius = 14.dp
             )
             .padding(7.dp),
@@ -1266,30 +1429,89 @@ fun SlideToAnswerTrack(
         val maxPx = (constraints.maxWidth.toFloat() - thumbPx).coerceAtLeast(1f)
         val animatedDrag by animateFloatAsState(
             targetValue = dragPx,
-            animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.72f),
+            animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.70f),
             label = "slideAnswer"
         )
         val progress = (animatedDrag / maxPx).coerceIn(0f, 1f)
+        val textFade = (1f - progress * 1.45f).coerceIn(0f, 1f)
 
-        Text(
-            text = promptLabel,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Medium,
-            letterSpacing = 0.4.sp,
-            color = Color.White.copy(alpha = (shimmerAlpha * (1f - progress * 1.4f)).coerceIn(0f, 0.96f)),
+        // Progressive emerald fill trail behind sliding thumb
+        if (progress > 0.01f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(fraction = (progress * 0.85f + 0.15f).coerceIn(0.15f, 1f))
+                    .height(64.dp)
+                    .clip(Capsule())
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(Color(0x5230D158), Color(0x1830D158))
+                        )
+                    )
+            )
+        }
+
+        // Animated label + sequential glowing chevrons › › ›
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 52.dp),
-            textAlign = TextAlign.Center
-        )
+                .padding(start = 60.dp, end = 12.dp)
+                .graphicsLayer { alpha = textFade },
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = cleanLabel,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                letterSpacing = 0.35.sp,
+                color = Color.White.copy(alpha = 0.88f),
+                maxLines = 1
+            )
+            Spacer(Modifier.width(5.dp))
+            repeat(3) { idx ->
+                val dist = kotlin.math.abs(chevronPhase - idx).coerceAtMost(3f - kotlin.math.abs(chevronPhase - idx))
+                val cAlpha = (1f - dist * 0.65f).coerceIn(0.28f, 1f)
+                Text(
+                    text = "›",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF9EF7B6).copy(alpha = cAlpha),
+                    modifier = Modifier.padding(horizontal = 0.5.dp)
+                )
+            }
+        }
 
+        // Dual expanding sonar rings behind emerald answer thumb while idle
+        if (progress < 0.08f) {
+            listOf(sonar1, sonar2).forEach { ring ->
+                Box(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .graphicsLayer {
+                            val s = 1f + ring * 0.52f
+                            scaleX = s
+                            scaleY = s
+                            alpha = (1f - ring) * 0.52f
+                        }
+                        .border(1.8.dp, Color(0xFF4BE879), CircleShape)
+                )
+            }
+        }
+
+        // Breathing emerald answer orb thumb
+        val thumbScale = if (dragPx > 1f) 1.07f else 1f + thumbBreath * 0.035f
+        val nudgeX = if (dragPx <= 1f) thumbBreath * with(density) { 4.dp.toPx() } else 0f
         Box(
             modifier = Modifier
-                .offset { IntOffset(animatedDrag.roundToInt(), 0) }
+                .offset { IntOffset((animatedDrag + nudgeX).roundToInt(), 0) }
                 .size(64.dp)
+                .graphicsLayer {
+                    scaleX = thumbScale
+                    scaleY = thumbScale
+                }
                 .clip(CircleShape)
-                .background(Brush.linearGradient(listOf(Color(0xFF38E56B), Color(0xFF1FA849))))
-                .border(1.5.dp, Color(0x80FFFFFF), CircleShape)
+                .background(Brush.linearGradient(listOf(Color(0xFF45F278), Color(0xFF1AA345))))
+                .border(1.5.dp, Color(0xB3FFFFFF), CircleShape)
                 .pointerInput(maxPx) {
                     detectHorizontalDragGestures(
                         onDragEnd = {
@@ -1321,7 +1543,11 @@ fun SlideToAnswerTrack(
                 painter = painterResource(R.drawable.ic_call_accept),
                 contentDescription = null,
                 tint = Color.White,
-                modifier = Modifier.size(27.dp)
+                modifier = Modifier
+                    .size(27.dp)
+                    .graphicsLayer {
+                        rotationZ = if (dragPx <= 1f) kotlin.math.sin(thumbBreath * Math.PI.toFloat()) * 10f else progress * -12f
+                    }
             )
         }
     }

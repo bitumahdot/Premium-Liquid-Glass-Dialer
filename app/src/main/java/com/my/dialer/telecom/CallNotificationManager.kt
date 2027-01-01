@@ -151,12 +151,13 @@ object CallNotificationManager {
         val avatarBmp = createMonogramAvatar(name)
         val piFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val openIntent = Intent(c, IncomingCallActivity::class.java).apply {
-            action = "com.my.dialer.action.PREVIEW_CALL"
+            action = "${c.packageName}.action.PREVIEW_CALL"
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             putExtra(IncomingCallActivity.EXTRA_NAME, "$name (Preview)")
             putExtra(IncomingCallActivity.EXTRA_PHONE, number)
             putExtra(IncomingCallActivity.EXTRA_MODE, IncomingCallActivity.MODE_INCOMING)
             putExtra(IncomingCallActivity.EXTRA_FROM_TELECOM, false)
+            putExtra(IncomingCallActivity.EXTRA_PREVIEW_MODE, true)
         }
         val contentPi = PendingIntent.getActivity(c, 200, openIntent, piFlags)
         val hangupPi = PendingIntent.getBroadcast(c, 201, Intent(c, CallActionReceiver::class.java).setAction(CallActionReceiver.ACTION_HANGUP), piFlags)
@@ -230,7 +231,7 @@ object CallNotificationManager {
         val avatarBmp = ImageLoader.loadCircularSync(c, photoUri, 160) ?: createMonogramAvatar(title)
 
         val openIntent = Intent(c, IncomingCallActivity::class.java).apply {
-            action = "com.my.dialer.action.OPEN_ACTIVE_CALL"
+            action = "${c.packageName}.action.OPEN_ACTIVE_CALL"
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             putExtra(IncomingCallActivity.EXTRA_NAME, title)
             putExtra(IncomingCallActivity.EXTRA_PHONE, number)
