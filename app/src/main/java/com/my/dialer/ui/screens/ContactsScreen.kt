@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -141,8 +143,7 @@ fun ContactsScreen(
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 16.dp, end = 28.dp, top = 2.dp, bottom = 108.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        contentPadding = PaddingValues(start = 16.dp, end = 28.dp, top = 2.dp, bottom = 108.dp)
                     ) {
                         // Authentic iOS "My Card" Profile Row
                         if (state.contactsQuery.isBlank()) {
@@ -180,100 +181,127 @@ fun ContactsScreen(
                             }
                         }
 
-                        // Inset Grouped A-Z Sections
+                        // Virtualized A-Z Sections (instant 120fps tab switch & scroll!)
+                        val letterIndexMap = mutableMapOf<String, Int>()
+                        var cursor = if (state.contactsQuery.isBlank()) 1 else 0
                         grouped.forEach { (letter, list) ->
-                            item(key = "sec_$letter") {
-                                val secShape = RoundedCornerShape(22.dp)
-                                Column(modifier = Modifier.fillMaxWidth()) {
-                                    Text(
-                                        text = letter,
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 13.sp
-                                        ),
-                                        color = palette.textSecondary,
-                                        modifier = Modifier.padding(start = 12.dp, bottom = 5.dp)
-                                    )
-                                    Column(
+                            letterIndexMap[letter] = cursor
+                            cursor += 1 + list.size
+                            item(key = "hdr_$letter") {
+                                Text(
+                                    text = letter,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp
+                                    ),
+                                    color = palette.textSecondary,
+                                    modifier = Modifier.padding(start = 12.dp, top = 6.dp, bottom = 2.dp)
+                                )
+                            }
+                            items(count = list.size, key = { "${letter}_${list[it].id}_${list[it].phone}" }) { idx ->
+                                val contact = list[idx]
+                                val topR = if (idx == 0) 22.dp else 0.dp
+                                val botR = if (idx == list.lastIndex) 22.dp else 0.dp
+                                val rowShape = RoundedCornerShape(topStart = topR, topEnd = topR, bottomStart = botR, bottomEnd = botR)
+                                val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                                val pressed by interaction.collectIsPressedAsState()
+                                val pScale by androidx.compose.animation.core.animateFloatAsState(
+                                    targetValue = if (pressed) 0.968f else 1f,
+                                    animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.62f, stiffness = androidx.compose.animation.core.Spring.StiffnessMedium),
+                                    label = "cRowScale"
+                                )
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .animateItem()
+                                        .graphicsLayer {
+                                            scaleX = pScale
+                                            scaleY = pScale
+                                        }
+                                        .clip(rowShape)
+                                        .background(palette.surfaceGlass)
+                                ) {
+                                    Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(secShape)
-                                            .background(palette.surfaceGlass)
-                                            .border(0.85.dp, palette.cardBorderBrush, secShape)
+                                            .combinedClickable(
+                                                interactionSource = interaction,
+                                                indication = null,
+                                                onClick = {
+                                                    onOpenDetails(
+                                                        ContactDetailTarget(contact.name, contact.phone, contact.photoUri, contact.id)
+                                                    )
+                                                },
+                                                onLongClick = {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    selectedMenuContact = contact
+                                                }
+                                            )
+                                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        list.forEachIndexed { idx, contact ->
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .combinedClickable(
-                                                        onClick = {
-                                                            onOpenDetails(
-                                                                ContactDetailTarget(contact.name, contact.phone, contact.photoUri, contact.id)
-                                                            )
-                                                        },
-                                                        onLongClick = {
-                                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                            selectedMenuContact = contact
-                                                        }
-                                                    )
-                                                    .padding(horizontal = 14.dp, vertical = 11.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                GlassAvatar(
-                                                    photoUri = contact.photoUri,
-                                                    initial = contact.initial(),
-                                                    size = 38.dp,
-                                                    fontSizeSp = 15f
-                                                )
-                                                Spacer(Modifier.width(12.dp))
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        text = contact.name,
-                                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                                        color = palette.textPrimary,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                    Text(
-                                                        text = DialerFormatter.formatForDisplay(contact.phone),
-                                                        style = MaterialTheme.typography.bodyMedium,
-                                                        color = palette.textSecondary,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(34.dp)
-                                                        .clip(CircleShape)
-                                                        .background(palette.accentBlueSoft)
-                                                        .clickable { onCall(contact.name, contact.phone, contact.photoUri) },
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Icon(
-                                                        painter = painterResource(R.drawable.ic_phone),
-                                                        contentDescription = "Call ${contact.name}",
-                                                        tint = palette.accentBlue,
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                }
-                                            }
-                                            if (idx != list.lastIndex) {
-                                                HorizontalDivider(
-                                                    color = palette.divider,
-                                                    thickness = 0.5.dp,
-                                                    modifier = Modifier.padding(start = 64.dp, end = 14.dp)
-                                                )
-                                            }
+                                        GlassAvatar(
+                                            photoUri = contact.photoUri,
+                                            initial = contact.initial(),
+                                            size = 38.dp,
+                                            fontSizeSp = 15f
+                                        )
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = contact.name,
+                                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                color = palette.textPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = DialerFormatter.formatForDisplay(contact.phone),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = palette.textSecondary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                         }
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(CircleShape)
+                                                .background(palette.accentBlueSoft)
+                                                .clickable { onCall(contact.name, contact.phone, contact.photoUri) },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                painter = painterResource(R.drawable.ic_phone),
+                                                contentDescription = "Call ${contact.name}",
+                                                tint = palette.accentBlue,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+                                    if (idx != list.lastIndex) {
+                                        HorizontalDivider(
+                                            color = palette.divider,
+                                            thickness = 0.5.dp,
+                                            modifier = Modifier.padding(start = 64.dp, end = 14.dp)
+                                        )
                                     }
                                 }
                             }
                         }
                     }
 
-                    // Right-Edge iOS A-Z Quick Index Rail
+                    // Right-Edge iOS A-Z Quick Index Rail (exact letter offset)
                     if (letters.size > 3) {
+                        val railMap = remember(grouped, state.contactsQuery.isBlank()) {
+                            val map = mutableMapOf<String, Int>()
+                            var idx = if (state.contactsQuery.isBlank()) 1 else 0
+                            grouped.forEach { (l, list) ->
+                                map[l] = idx
+                                idx += 1 + list.size
+                            }
+                            map
+                        }
                         Column(
                             modifier = Modifier
                                 .align(Alignment.CenterEnd)
@@ -281,7 +309,7 @@ fun ContactsScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(1.dp)
                         ) {
-                            letters.forEachIndexed { idx, letter ->
+                            letters.forEach { letter ->
                                 Text(
                                     text = letter,
                                     fontSize = 10.sp,
@@ -291,8 +319,9 @@ fun ContactsScreen(
                                         .clip(CircleShape)
                                         .clickable {
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            val offset = if (state.contactsQuery.isBlank()) idx + 1 else idx
-                                            scope.launch { listState.animateScrollToItem(offset) }
+                                            railMap[letter]?.let { pos ->
+                                                scope.launch { listState.animateScrollToItem(pos) }
+                                            }
                                         }
                                         .padding(horizontal = 4.dp, vertical = 1.dp)
                                 )

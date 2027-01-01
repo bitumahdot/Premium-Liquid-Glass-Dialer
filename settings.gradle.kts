@@ -19,7 +19,7 @@ dependencyResolutionManagement {
         mavenCentral()
         maven("https://jitpack.io") {
             content {
-                includeGroup("com.github.styropyr0.PrismalAGSL")
+                includeGroup("com.github.QWEA0")
             }
         }
     }

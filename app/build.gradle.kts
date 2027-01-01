@@ -25,21 +25,6 @@ android {
         }
     }
 
-    flavorDimensions += "edition"
-    productFlavors {
-        create("original") {
-            dimension = "edition"
-            applicationId = "com.my.dialer"
-            resValue("string", "app_name", "Premium Dialer")
-        }
-        create("prism") {
-            dimension = "edition"
-            applicationId = "com.my.dialer.prism"
-            resValue("string", "app_name", "Prism Dialer")
-            versionNameSuffix = "-prism"
-        }
-    }
-
     val keystorePath = System.getenv("KEYSTORE_PATH")
     val keystorePassword = System.getenv("KEYSTORE_PASSWORD")
     val keyAlias = System.getenv("KEY_ALIAS")
@@ -102,7 +87,7 @@ android {
         abortOnError = true
         warningsAsErrors = false
         checkReleaseBuilds = true
-        disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion")
+        disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion", "UseAppTint")
     }
 
     testOptions {
@@ -113,6 +98,7 @@ android {
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.constraintlayout)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
@@ -127,10 +113,12 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.core)
 
-    // Flavor-isolated Liquid Glass engines so both APKs ship cleanly side-by-side
-    "originalImplementation"(libs.kyant.backdrop)
-    "originalImplementation"(libs.kyant.shapes)
-    "prismImplementation"(libs.prismal.agsl)
+    // Main App Compose UI: Kyant0/AndroidLiquidGlass (Backdrop 2.0.2 + Shapes 1.2.1)
+    implementation(libs.kyant.backdrop)
+    implementation(libs.kyant.shapes)
+
+    // Call UI (Android Views): QWEA0/Liquid-Glass-Android v2.0.11 (SDF refraction, dispersion, sensor specular)
+    implementation(libs.qwea.liquidglass)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 

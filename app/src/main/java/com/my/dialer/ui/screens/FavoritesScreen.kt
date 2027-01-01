@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -155,14 +157,27 @@ fun FavoritesScreen(
             ) {
                 items(state.favorites, key = { it.phone }) { fav ->
                     val shape = RoundedCornerShape(24.dp)
+                    val favInt = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                    val favPressed by favInt.collectIsPressedAsState()
+                    val favScale by androidx.compose.animation.core.animateFloatAsState(
+                        targetValue = if (favPressed) 0.94f else 1f,
+                        animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = androidx.compose.animation.core.Spring.StiffnessMedium),
+                        label = "favTileScale"
+                    )
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .animateItem()
+                            .graphicsLayer {
+                                scaleX = favScale
+                                scaleY = favScale
+                            }
                             .clip(shape)
                             .background(palette.surfaceGlass)
                             .border(0.85.dp, palette.cardBorderBrush, shape)
                             .combinedClickable(
+                                interactionSource = favInt,
+                                indication = null,
                                 onClick = { onCall(fav.displayName(), fav.phone, fav.photoUri) },
                                 onLongClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)

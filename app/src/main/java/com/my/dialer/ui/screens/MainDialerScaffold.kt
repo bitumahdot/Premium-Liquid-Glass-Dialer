@@ -128,19 +128,15 @@ fun MainDialerScaffold(
                     .layerBackdrop(bgBackdrop)
             )
 
-            // LAYER 1: Active Tab Screen — directional iOS spring slide + scale + fade
+            // LAYER 1: Active Tab Screen — zero-jank directional slide + fade
             AnimatedContent(
                 targetState = state.selectedTab,
                 transitionSpec = {
                     val forward = targetState.ordinal >= initialState.ordinal
-                    val enterOffset: (Int) -> Int = { if (forward) it / 8 else -it / 8 }
-                    val exitOffset: (Int) -> Int = { if (forward) -it / 10 else it / 10 }
-                    (fadeIn(tween(185)) +
-                        slideInHorizontally(spring(dampingRatio = 0.84f, stiffness = 460f), enterOffset) +
-                        scaleIn(tween(200), initialScale = 0.965f)) togetherWith
-                        (fadeOut(tween(120)) +
-                            slideOutHorizontally(tween(160), exitOffset) +
-                            scaleOut(tween(150), targetScale = 0.98f))
+                    val enterX: (Int) -> Int = { if (forward) it / 14 else -it / 14 }
+                    val exitX: (Int) -> Int = { if (forward) -it / 18 else it / 18 }
+                    (fadeIn(tween(145)) + slideInHorizontally(tween(175), enterX)) togetherWith
+                        (fadeOut(tween(95)) + slideOutHorizontally(tween(120), exitX))
                 },
                 modifier = Modifier
                     .fillMaxSize()

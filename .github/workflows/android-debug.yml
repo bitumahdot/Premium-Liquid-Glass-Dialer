@@ -40,37 +40,27 @@ jobs:
       - name: Ensure gradlew is executable
         run: chmod +x ./gradlew
 
-      - name: Build Both Debug APKs (original + prism)
-        run: ./gradlew clean testOriginalDebugUnitTest testPrismDebugUnitTest lintOriginalDebug lintPrismDebug assembleOriginalDebug assemblePrismDebug --no-daemon
+      - name: Build Debug APK (clean test lint assembleDebug)
+        run: ./gradlew clean test lint assembleDebug --no-daemon
 
-      - name: Verify Both Debug APKs (signature, alignment, package IDs)
+      - name: Verify Debug APK (signature, alignment, package ID)
         run: |
           SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          for APK in \
-            "app/build/outputs/apk/original/debug/app-original-debug.apk" \
-            "app/build/outputs/apk/prism/debug/app-prism-debug.apk"; do
-            echo "===== VERIFYING $APK ====="
-            test -f "$APK"
-            ls -lh "$APK"
-            stat -c "exact_bytes=%s" "$APK"
-            sha256sum "$APK"
-            "$SDK_ROOT/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$APK"
-            "$SDK_ROOT/build-tools/37.0.0/zipalign" -c 4 "$APK"
-            "$SDK_ROOT/build-tools/37.0.0/aapt2" dump badging "$APK" | grep -E "package:|application-label:|sdkVersion:|targetSdkVersion:|application-debuggable|launchable-activity:"
-          done
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          echo "===== VERIFYING $APK ====="
+          test -f "$APK"
+          ls -lh "$APK"
+          stat -c "exact_bytes=%s" "$APK"
+          sha256sum "$APK"
+          "$SDK_ROOT/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$APK"
+          "$SDK_ROOT/build-tools/37.0.0/zipalign" -c 4 "$APK"
+          "$SDK_ROOT/build-tools/37.0.0/aapt2" dump badging "$APK" | grep -E "package:|application-label:|sdkVersion:|targetSdkVersion:|application-debuggable|launchable-activity:|native-code:"
 
-      - name: Upload Original Edition Debug APK (Kyant0 AndroidLiquidGlass)
+      - name: Upload Original Debug APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Premium-Liquid-Glass-Dialer-original-debug
-          path: app/build/outputs/apk/original/debug/app-original-debug.apk
-          retention-days: 30
-
-      - name: Upload Prism Edition Debug APK (styropyr0 PrismalAGSL)
-        uses: actions/upload-artifact@v4
-        with:
-          name: Premium-Dialer-Prism-debug
-          path: app/build/outputs/apk/prism/debug/app-prism-debug.apk
+          name: Premium-Liquid-Glass-Dialer-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
 
       - name: Upload Test & Lint Reports

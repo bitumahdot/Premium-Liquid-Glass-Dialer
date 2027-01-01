@@ -6,6 +6,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -90,6 +92,8 @@ internal val LocalLiquidBottomTabScale = staticCompositionLocalOf { { 1f } }
 
 /**
  * Interactive Liquid Bottom Tab item with jelly scale synced to the sliding glass pill.
+ * Clicks are handled centrally by [LiquidBottomTabs] so direct-tap and long-press-slide
+ * NEVER double-fire or fight over the same touch event.
  */
 @Composable
 fun RowScope.LiquidBottomTab(
@@ -101,14 +105,9 @@ fun RowScope.LiquidBottomTab(
     Column(
         modifier
             .clip(Capsule())
-            .clickable(
-                interactionSource = null,
-                indication = null,
-                role = Role.Tab,
-                onClick = onClick
-            )
             .fillMaxHeight()
             .weight(1f)
+            .semantics { role = Role.Tab }
             .graphicsLayer {
                 val s = scale()
                 scaleX = s
@@ -122,15 +121,14 @@ fun RowScope.LiquidBottomTab(
 
 /**
  * Authentic iOS-26 Liquid Glass Bottom Tab Bar built with Kyant0/AndroidLiquidGlass (Backdrop 2.0.2).
- * Restores the full Long-Press + Slide inflating droplet with real optical lens magnification,
- * chromatic aberration, specular rim, inner shadow, and velocity-driven jelly squash-and-stretch.
  *
- * Performance guarantee (120fps silky smooth!):
- * - `backdrop` is static GPU-cached (strictly sibling, zero draw cycles).
- * - At rest, only a crisp frosted capsule renders under the active tab.
- * - On press / long-press / horizontal slide, ONLY the small ~72x54dp droplet thumb activates
- *   full magnifying `lens + chromaticAberration` over the sibling `tabsBackdrop`.
- * - Screen switches fire once on release (zero mid-drag AnimatedContent rebuild jank!).
+ * Fixes the direct-tap lag glitch while keeping silky Long-Press + Slide droplet physics:
+ * - ONE single unified gesture detector handles BOTH direct tap AND long-press + slide
+ *   (no competing child `.clickable()` double-firing `onTabSelected`!).
+ * - Direct tap immediately launches the GPU spring glide (`translationX` + jelly pop + icon bounce),
+ *   waits ~95ms so the glide animation starts at locked 120fps, then switches the screen cleanly!
+ * - Long-press / horizontal slide inflates the real magnifying `lens + chromaticAberration` droplet
+ *   with haptic ticks and switches tab once on release (zero mid-drag rebuild jank!).
  */
 @Composable
 fun LiquidBottomTabs(
@@ -164,7 +162,7 @@ fun LiquidBottomTabs(
         val currentOnTabSelected by rememberUpdatedState(onTabSelected)
         val currentSelectedIndex by rememberUpdatedState(selectedTabIndex)
 
-        var lastHapticIdx by remember { mutableStateOf(selectedTabIndex) }
+        var pendingSwitchJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
         var isGestureActive by remember { mutableStateOf(false) }
 
         val dampedDrag = remember(scope, tabsCount) {
@@ -174,48 +172,106 @@ fun LiquidBottomTabs(
                 valueRange = 0f..maxIndexF,
                 visibilityThreshold = 0.002f,
                 initialScale = 1f,
-                pressedScale = 1.24f,
-                onDragStarted = { pos ->
+                pressedScale = 1.24f
+            )
+        }
+
+        // Only sync externally when tab changed outside the bar (e.g., tel: deep link or Back)
+        LaunchedEffect(selectedTabIndex) {
+            if (!isGestureActive && abs(dampedDrag.targetValue - selectedTabIndex.toFloat()) > 0.01f) {
+                dampedDrag.updateValue(selectedTabIndex.toFloat().fastCoerceIn(0f, maxIndexF))
+            }
+        }
+
+        // Unified zero-conflict Tap + Long-Press + Slide gesture handler
+        val touchSlopPx = with(density) { 10.dp.toPx() }
+        val unifiedGestureModifier = Modifier.pointerInput(tabsCount, tabWidthPx, isLtr) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val startX = down.position.x
+                var dragMode = false
+                var longPressJob: kotlinx.coroutines.Job? = null
+                var lastHapticIdx = currentSelectedIndex
+                pendingSwitchJob?.cancel()
+
+                fun xToIndexFloat(x: Float): Float {
+                    val raw = ((x - barPaddingPx) / tabWidthPx) - 0.5f
+                    val ltr = if (isLtr) raw else maxIndexF - raw
+                    return ltr.fastCoerceIn(0f, maxIndexF)
+                }
+
+                fun xToIndexInt(x: Float): Int {
+                    val raw = ((x - barPaddingPx) / tabWidthPx).let { if (isLtr) it else tabsCount - it }
+                    return raw.toInt().fastCoerceIn(0, tabsCount - 1)
+                }
+
+                // Inflate magnifying droplet only on genuine long-press hold (>= 125ms) or drag
+                longPressJob = scope.launch {
+                    kotlinx.coroutines.delay(125L)
+                    dragMode = true
                     isGestureActive = true
-                    lastHapticIdx = targetValue.fastRoundToInt().fastCoerceIn(0, tabsCount - 1)
-                    // Jump softly toward touched tab on long-press / press-down
-                    val rawIdx = ((pos.x - barPaddingPx) / tabWidthPx).let {
-                        if (isLtr) it else tabsCount - it
-                    }.toInt().fastCoerceIn(0, tabsCount - 1)
-                    if (rawIdx != lastHapticIdx) {
-                        lastHapticIdx = rawIdx
+                    dampedDrag.press()
+                    val touchIdx = xToIndexInt(startX)
+                    if (touchIdx != lastHapticIdx) {
+                        lastHapticIdx = touchIdx
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     }
-                    updateValue(rawIdx.toFloat())
-                },
-                onDragStopped = {
-                    isGestureActive = false
-                    val target = targetValue.fastRoundToInt().fastCoerceIn(0, tabsCount - 1)
-                    updateValue(target.toFloat())
-                    if (target != currentSelectedIndex) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        currentOnTabSelected(target)
-                    }
-                },
-                onDrag = { _, dragAmount ->
-                    if (tabWidthPx > 1f && abs(dragAmount.x) > 0.1f) {
-                        val delta = (dragAmount.x / tabWidthPx) * if (isLtr) 1f else -1f
-                        val next = (targetValue + delta).fastCoerceIn(0f, maxIndexF)
-                        updateValue(next)
-                        val hoverIdx = next.fastRoundToInt().fastCoerceIn(0, tabsCount - 1)
+                    dampedDrag.updateValue(touchIdx.toFloat())
+                }
+
+                var finalX = startX
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    finalX = change.position.x
+                    if (!change.pressed) {
+                        // Pointer lifted
+                        longPressJob.cancel()
+                        if (dragMode) {
+                            val targetIdx = dampedDrag.targetValue.fastRoundToInt().fastCoerceIn(0, tabsCount - 1)
+                            dampedDrag.updateValue(targetIdx.toFloat())
+                            dampedDrag.release()
+                            isGestureActive = false
+                            if (targetIdx != currentSelectedIndex) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                pendingSwitchJob = scope.launch {
+                                    kotlinx.coroutines.delay(45L)
+                                    currentOnTabSelected(targetIdx)
+                                }
+                            }
+                        } else {
+                            // Direct crisp tap! Launch smooth GPU glide FIRST, then switch screen after 95ms
+                            val tappedIdx = xToIndexInt(finalX)
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            dampedDrag.updateValue(tappedIdx.toFloat())
+                            if (tappedIdx != currentSelectedIndex) {
+                                pendingSwitchJob = scope.launch {
+                                    kotlinx.coroutines.delay(95L)
+                                    currentOnTabSelected(tappedIdx)
+                                }
+                            }
+                        }
+                        break
+                    } else if (!dragMode && abs(change.position.x - startX) > touchSlopPx) {
+                        // Transition smoothly into live scrubbing mode on horizontal drag
+                        longPressJob.cancel()
+                        dragMode = true
+                        isGestureActive = true
+                        dampedDrag.press()
+                        lastHapticIdx = xToIndexInt(change.position.x)
+                        dampedDrag.updateValue(xToIndexFloat(change.position.x))
+                        change.consume()
+                    } else if (dragMode) {
+                        val nextF = xToIndexFloat(change.position.x)
+                        dampedDrag.updateValue(nextF)
+                        val hoverIdx = nextF.fastRoundToInt().fastCoerceIn(0, tabsCount - 1)
                         if (hoverIdx != lastHapticIdx) {
                             lastHapticIdx = hoverIdx
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }
+                        change.consume()
                     }
                 }
-            )
-        }
-
-        // Sync droplet smoothly whenever tab changes via tap or external navigation
-        LaunchedEffect(selectedTabIndex) {
-            if (!isGestureActive && abs(dampedDrag.targetValue - selectedTabIndex.toFloat()) > 0.01f) {
-                dampedDrag.animateToValue(selectedTabIndex.toFloat().fastCoerceIn(0f, maxIndexF))
             }
         }
 
@@ -267,7 +323,7 @@ fun LiquidBottomTabs(
                     )
             )
 
-            // 2. Resting Pill Indicator underneath tab icons
+            // 2. Resting Glossy Active Pill Indicator (glides smoothly on direct taps with zero shader cost!)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -281,11 +337,10 @@ fun LiquidBottomTabs(
                             val idx = dampedDrag.value
                             val p = dampedDrag.pressProgress
                             translationX = if (isLtr) idx * tabWidthPx else (maxIndexF - idx) * tabWidthPx
-                            // Fade resting solid pill out as the transparent magnifying glass droplet inflates
                             alpha = (1f - p * 0.72f).coerceIn(0.28f, 1f)
-                            val vel = (dampedDrag.velocity / 14f).fastCoerceIn(-0.14f, 0.14f)
+                            val vel = (dampedDrag.velocity / 13f).fastCoerceIn(-0.18f, 0.18f)
                             scaleX = dampedDrag.scaleX * (1f + abs(vel))
-                            scaleY = dampedDrag.scaleY * (1f - abs(vel) * 0.45f)
+                            scaleY = dampedDrag.scaleY * (1f - abs(vel) * 0.38f)
                         }
                         .clip(barShape)
                         .background(pillBaseFill)
@@ -294,7 +349,7 @@ fun LiquidBottomTabs(
                             drawRect(
                                 brush = androidx.compose.ui.graphics.Brush.verticalGradient(
                                     listOf(
-                                        Color.White.copy(alpha = if (isDark) 0.28f else 0.68f),
+                                        Color.White.copy(alpha = if (isDark) 0.30f else 0.72f),
                                         Color.Transparent
                                     )
                                 )
@@ -315,7 +370,7 @@ fun LiquidBottomTabs(
                 )
             }
 
-            // 4. Authentic iOS-26 Long-Press + Slide Magnifying Liquid Glass Droplet (small GPU footprint -> 120fps!)
+            // 4. Unified Gesture Layer + iOS-26 Long-Press/Slide Magnifying Liquid Glass Droplet
             val combinedDropletBackdrop = rememberCombinedBackdrop(
                 backdrop,
                 rememberBackdrop(tabsBackdrop) { drawBackdrop ->
@@ -329,7 +384,7 @@ fun LiquidBottomTabs(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(dampedDrag.modifier)
+                    .then(unifiedGestureModifier)
                     .padding(4.dp)
             ) {
                 Box(
@@ -343,7 +398,6 @@ fun LiquidBottomTabs(
                             val vel = (dampedDrag.velocity / 12f).fastCoerceIn(-0.18f, 0.18f)
                             scaleX = lerp(1f, dampedDrag.scaleX, p) * (1f + abs(vel))
                             scaleY = lerp(1f, dampedDrag.scaleY * 1.09f, p) * (1f - abs(vel) * 0.42f)
-                            // Only render the magnifying optical droplet when pressing, long-pressing, or sliding!
                             alpha = p.coerceIn(0f, 1f)
                         }
                         .drawBackdrop(

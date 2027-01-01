@@ -305,10 +305,6 @@ fun GlassRowCard(
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.65f),
         label = "rowScale"
     )
-    val enterAnim = remember { androidx.compose.animation.core.Animatable(0f) }
-    LaunchedEffect(Unit) {
-        enterAnim.animateTo(1f, spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMediumLow))
-    }
     var dragX by remember { mutableFloatStateOf(0f) }
     var triggeredThreshold by remember { mutableStateOf(false) }
     val animatedDragX by animateFloatAsState(
@@ -348,11 +344,6 @@ fun GlassRowCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .graphicsLayer {
-                val e = enterAnim.value
-                alpha = (0.35f + 0.65f * e).coerceIn(0f, 1f)
-                translationY = (1f - e) * 18f
-            }
             .then(swipeModifier)
     ) {
         if (animatedDragX > 12f) {
