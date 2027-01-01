@@ -171,38 +171,16 @@ fun AmbientLiquidBackdrop(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    val infinite = rememberInfiniteTransition(label = "liquidAurora")
-    val driftA by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(14000, easing = EaseInOutSine), RepeatMode.Reverse),
-        label = "driftA"
-    )
-    val driftB by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(18000, easing = EaseInOutSine), RepeatMode.Reverse),
-        label = "driftB"
-    )
-    val driftC by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(11000, easing = EaseInOutSine), RepeatMode.Reverse),
-        label = "driftC"
-    )
-
     Box(modifier = modifier.fillMaxSize()) {
+        // Static GPU-cached iOS 26 aurora gradient (eliminates 120Hz continuous blur re-rasterization lag!)
         Canvas(modifier = Modifier.fillMaxSize()) {
             drawRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(palette.ambientTop, palette.ambientMid, palette.ambientBottom)
                 )
             )
-            // Upper-left luminous sapphire orb
-            val cA = Offset(
-                x = size.width * (0.14f + 0.16f * driftA),
-                y = size.height * (0.12f + 0.10f * driftB)
-            )
+            // Upper-left luminous sapphire bloom
+            val cA = Offset(size.width * 0.16f, size.height * 0.12f)
             val rA = size.maxDimension * 0.56f
             drawCircle(
                 brush = Brush.radialGradient(
@@ -213,11 +191,8 @@ fun AmbientLiquidBackdrop(
                 center = cA,
                 radius = rA
             )
-            // Mid-right indigo orb (sits behind keypad & list edges for vivid refraction)
-            val cB = Offset(
-                x = size.width * (0.86f - 0.18f * driftB),
-                y = size.height * (0.62f + 0.14f * driftA)
-            )
+            // Mid-right indigo-violet bloom behind keypad & lists
+            val cB = Offset(size.width * 0.86f, size.height * 0.58f)
             val rB = size.maxDimension * 0.54f
             drawCircle(
                 brush = Brush.radialGradient(
@@ -228,12 +203,9 @@ fun AmbientLiquidBackdrop(
                 center = cB,
                 radius = rB
             )
-            // Lower cyan glow orb (sits directly behind the floating liquid tab bar!)
-            val cC = Offset(
-                x = size.width * (0.30f + 0.36f * driftC),
-                y = size.height * (0.88f - 0.08f * driftA)
-            )
-            val rC = size.maxDimension * 0.44f
+            // Lower cyan refraction bloom behind floating Liquid Glass tab bar
+            val cC = Offset(size.width * 0.36f, size.height * 0.90f)
+            val rC = size.maxDimension * 0.48f
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(palette.ambientAccentC, Color.Transparent),

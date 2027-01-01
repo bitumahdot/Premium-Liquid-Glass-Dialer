@@ -279,7 +279,38 @@ object FloatingCallPopupManager {
                 if (actionHandled || exitAnimRunning) return@setOnClickListener
                 if (preview) {
                     actionHandled = true
-                    startVisibleExitAnimation(ExitKind.EXTERNAL)
+                    val anchor = cardWrap ?: floatBody
+                    anchor.getLocationOnScreen(tmpScreenLoc)
+                    val pWidth = anchor.width.coerceAtLeast((260f * density).toInt())
+                    val pHeight = anchor.height.coerceAtLeast((108f * density).toInt())
+                    CallPresentationCoordinator.lastKnownPopupScreenRect = RectF(
+                        tmpScreenLoc[0].toFloat(),
+                        tmpScreenLoc[1].toFloat(),
+                        (tmpScreenLoc[0] + pWidth).toFloat(),
+                        (tmpScreenLoc[1] + pHeight).toFloat()
+                    )
+                    runCatching {
+                        appCtx.startActivity(
+                            Intent(appCtx, IncomingCallActivity::class.java).apply {
+                                addFlags(
+                                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                )
+                                putExtra(IncomingCallActivity.EXTRA_NAME, title)
+                                putExtra(IncomingCallActivity.EXTRA_PHONE, number)
+                                putExtra(IncomingCallActivity.EXTRA_MODE, IncomingCallActivity.MODE_INCOMING)
+                                putExtra(IncomingCallActivity.EXTRA_FROM_TELECOM, false)
+                                putExtra(IncomingCallActivity.EXTRA_FROM_POPUP, true)
+                                putExtra(IncomingCallActivity.EXTRA_PREVIEW_MODE, true)
+                            }
+                        )
+                    }.onFailure {
+                        startVisibleExitAnimation(ExitKind.EXTERNAL)
+                    }
+                    mainHandler.postDelayed({
+                        if (isPreviewMode && popupView === v) detachImmediateInternal()
+                    }, 380L)
                     return@setOnClickListener
                 }
                 val token = CallPresentationCoordinator.beginPopupExpand()

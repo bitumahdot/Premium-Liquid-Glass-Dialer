@@ -44,10 +44,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.my.dialer.R
 import com.my.dialer.data.DialerFormatter
+import com.my.dialer.data.DialerTab
 import com.my.dialer.telecom.DialerInCallService
 import com.my.dialer.ui.components.AmbientLiquidBackdrop
 import com.my.dialer.ui.components.GlassAvatar
@@ -63,11 +63,9 @@ import com.my.dialer.ui.viewmodel.DialerUiState
 import com.my.dialer.ui.viewmodel.DialerViewModel
 
 /**
- * Root scaffold with STRICTLY CYCLE-FREE Kyant0/AndroidLiquidGlass layered backdrop graph:
- *   Layer 0: bgBackdrop       -> records ONLY AmbientLiquidBackdrop (safe for all tab chrome/keypad!)
- *   Layer 1: contentBackdrop  -> records active tab screen content (never sampled by itself!)
- *   Layer 2: floatingChrome   -> rememberCombinedBackdrop(bgBackdrop, contentBackdrop), sampled ONLY by
- *                                sibling floating overlays (BottomNav, TopBanner, Toast, ModalOverlay).
+ * High-FPS iOS 26 Root Scaffold with zero-cycle GPU-cached Kyant0 Backdrop:
+ *   Layer 0: bgBackdrop -> static GPU-cached aurora / wallpaper (sampled directly by Tab Bar,
+ *                          Keypad keys, Search bar, Header pills, Toasts, and Modals -> locked 60/120fps!).
  */
 @Composable
 fun MainDialerScaffold(
@@ -80,6 +78,7 @@ fun MainDialerScaffold(
     onOpenNotificationSettings: () -> Unit,
     onTestFloatingPopup: () -> Unit,
     onTestHeadsUpBanner: () -> Unit,
+    onPreviewCallScreen: () -> Unit,
     onReturnToActiveCall: () -> Unit,
     onInitiateCall: (name: String, phone: String, photoUri: String?) -> Unit,
     onConfirmCallNow: (name: String, phone: String, photoUri: String?) -> Unit,
@@ -99,8 +98,6 @@ fun MainDialerScaffold(
     onStopRingtonePreview: () -> Unit
 ) {
     val bgBackdrop = rememberLayerBackdrop()
-    val contentBackdrop = rememberLayerBackdrop()
-    val floatingChromeBackdrop = rememberCombinedBackdrop(bgBackdrop, contentBackdrop)
     val modalHost = remember { GlassModalHost() }
     val palette = LocalDialerGlass.current
     val activeCall by DialerInCallService.activeCall.collectAsState()
@@ -122,7 +119,7 @@ fun MainDialerScaffold(
 
     CompositionLocalProvider(LocalGlassModalHost provides modalHost) {
         Box(modifier = Modifier.fillMaxSize()) {
-            // LAYER 0: Pure animated aurora / wallpaper backdrop (recorded for ALL buttons/keypad/cards)
+            // LAYER 0: GPU-cached iOS 26 Aurora / Custom Wallpaper
             AmbientLiquidBackdrop(
                 customBgUri = state.appBgUri,
                 isVideo = state.appBgIsVideo,
@@ -131,180 +128,165 @@ fun MainDialerScaffold(
                     .layerBackdrop(bgBackdrop)
             )
 
-            // LAYER 1: Active Tab Screens (recorded separately so bottom nav & modals refract live content)
-            Box(
+            // LAYER 1: Active Tab Screen — ultra-snappy iOS fade+scale (no combined backdrop re-recording lag!)
+            AnimatedContent(
+                targetState = state.selectedTab,
+                transitionSpec = {
+                    (fadeIn(tween(155)) + scaleIn(tween(175), initialScale = 0.985f)) togetherWith
+                        fadeOut(tween(105))
+                },
                 modifier = Modifier
                     .fillMaxSize()
-                    .layerBackdrop(contentBackdrop)
-            ) {
-                AnimatedContent(
-                    targetState = state.selectedTab,
-                    transitionSpec = {
-                        val forward = targetState.ordinal >= initialState.ordinal
-                        val enter = slideInHorizontally(
-                            animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
-                        ) { w -> if (forward) w / 6 else -w / 6 } +
-                            fadeIn(tween(220)) +
-                            scaleIn(tween(240), initialScale = 0.965f)
-                        val exit = slideOutHorizontally(
-                            animationSpec = tween(200)
-                        ) { w -> if (forward) -w / 10 else w / 10 } +
-                            fadeOut(tween(150)) +
-                            scaleOut(tween(180), targetScale = 0.97f)
-                        enter togetherWith exit
-                    },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .windowInsetsPadding(WindowInsets.safeDrawing)
-                        .padding(top = if (activeCall != null) 66.dp else 0.dp),
-                    label = "tabSwitch"
-                ) { tab ->
-                    when (tab) {
-                        com.my.dialer.data.DialerTab.FAVORITES -> FavoritesScreen(
-                            state = state,
-                            backdrop = bgBackdrop,
-                            onCall = onInitiateCall,
-                            onMessage = onSendSms,
-                            onShare = onShareContact,
-                            onCopy = onCopyNumber,
-                            onOpenDetails = viewModel::openContactDetails,
-                            onAddFavorite = viewModel::addFavorite,
-                            onRemoveFavorite = viewModel::removeFavorite,
-                            onToggleBlock = viewModel::toggleBlocked,
-                            onOpenSearch = viewModel::openSearch
-                        )
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(top = if (activeCall != null) 66.dp else 0.dp),
+                label = "iosTabSwitch"
+            ) { tab ->
+                when (tab) {
+                    DialerTab.FAVORITES -> FavoritesScreen(
+                        state = state,
+                        backdrop = bgBackdrop,
+                        onCall = onInitiateCall,
+                        onMessage = onSendSms,
+                        onShare = onShareContact,
+                        onCopy = onCopyNumber,
+                        onOpenDetails = viewModel::openContactDetails,
+                        onAddFavorite = viewModel::addFavorite,
+                        onRemoveFavorite = viewModel::removeFavorite,
+                        onToggleBlock = viewModel::toggleBlocked,
+                        onOpenSearch = viewModel::openSearch
+                    )
 
-                        com.my.dialer.data.DialerTab.RECENTS -> RecentsScreen(
-                            state = state,
-                            backdrop = bgBackdrop,
-                            onSelectFilter = viewModel::setRecentsFilter,
-                            onRequestPermission = onRequestPermissions,
-                            onOpenSearch = viewModel::openSearch,
-                            onCall = onInitiateCall,
-                            onMessage = onSendSms,
-                            onCopy = onCopyNumber,
-                            onShare = onShareContact,
-                            onOpenDetails = viewModel::openContactDetails,
-                            onToggleFavorite = viewModel::toggleFavorite,
-                            onToggleBlock = viewModel::toggleBlocked,
-                            onDeleteEntry = viewModel::deleteCallLogEntry,
-                            onClearAllHistory = viewModel::clearCallLog
-                        )
+                    DialerTab.RECENTS -> RecentsScreen(
+                        state = state,
+                        backdrop = bgBackdrop,
+                        onSelectFilter = viewModel::setRecentsFilter,
+                        onRequestPermission = onRequestPermissions,
+                        onOpenSearch = viewModel::openSearch,
+                        onCall = onInitiateCall,
+                        onMessage = onSendSms,
+                        onCopy = onCopyNumber,
+                        onShare = onShareContact,
+                        onOpenDetails = viewModel::openContactDetails,
+                        onToggleFavorite = viewModel::toggleFavorite,
+                        onToggleBlock = viewModel::toggleBlocked,
+                        onDeleteEntry = viewModel::deleteCallLogEntry,
+                        onClearAllHistory = viewModel::clearCallLog
+                    )
 
-                        com.my.dialer.data.DialerTab.CONTACTS -> ContactsScreen(
-                            state = state,
-                            backdrop = bgBackdrop,
-                            onQueryChange = viewModel::updateContactsQuery,
-                            onRequestPermission = onRequestPermissions,
-                            onAddContact = { onAddContact("") },
-                            onCall = onInitiateCall,
-                            onMessage = onSendSms,
-                            onCopy = onCopyNumber,
-                            onShare = onShareContact,
-                            onOpenDetails = viewModel::openContactDetails,
-                            onToggleFavorite = viewModel::toggleFavorite,
-                            onToggleBlock = viewModel::toggleBlocked,
-                            onEditSystemContact = onEditSystemContact
-                        )
+                    DialerTab.CONTACTS -> ContactsScreen(
+                        state = state,
+                        backdrop = bgBackdrop,
+                        onQueryChange = viewModel::updateContactsQuery,
+                        onRequestPermission = onRequestPermissions,
+                        onAddContact = { onAddContact("") },
+                        onCall = onInitiateCall,
+                        onMessage = onSendSms,
+                        onCopy = onCopyNumber,
+                        onShare = onShareContact,
+                        onOpenDetails = viewModel::openContactDetails,
+                        onToggleFavorite = viewModel::toggleFavorite,
+                        onToggleBlock = viewModel::toggleBlocked,
+                        onEditSystemContact = onEditSystemContact
+                    )
 
-                        com.my.dialer.data.DialerTab.KEYPAD -> KeypadScreen(
-                            state = state,
-                            backdrop = bgBackdrop,
-                            onAppendDigit = viewModel::appendDialDigit,
-                            onSetNumber = viewModel::setDialedNumber,
-                            onBackspace = viewModel::backspaceDialDigit,
-                            onClear = viewModel::clearDialedNumber,
-                            onCall = onInitiateCall,
-                            onCallVoicemail = onCallVoicemail,
-                            onSpeedDial = onSpeedDial,
-                            onAddContact = onAddContact
-                        )
+                    DialerTab.KEYPAD -> KeypadScreen(
+                        state = state,
+                        backdrop = bgBackdrop,
+                        onAppendDigit = viewModel::appendDialDigit,
+                        onSetNumber = viewModel::setDialedNumber,
+                        onBackspace = viewModel::backspaceDialDigit,
+                        onClear = viewModel::clearDialedNumber,
+                        onCall = onInitiateCall,
+                        onCallVoicemail = onCallVoicemail,
+                        onSpeedDial = onSpeedDial,
+                        onAddContact = onAddContact
+                    )
 
-                        com.my.dialer.data.DialerTab.SETTINGS -> SettingsScreen(
-                            state = state,
-                            backdrop = bgBackdrop,
-                            onRequestDefaultDialer = onRequestDefaultDialer,
-                            onOpenOverlayPermission = onOpenOverlayPermission,
-                            onOpenFullScreenIntentSettings = onOpenFullScreenIntentSettings,
-                            onOpenNotificationSettings = onOpenNotificationSettings,
-                            onTestFloatingPopup = onTestFloatingPopup,
-                            onTestHeadsUpBanner = onTestHeadsUpBanner,
-                            onPickCallBg = onPickCallBg,
-                            onPickAppBg = onPickAppBg,
-                            onPickPopupBg = onPickPopupBg,
-                            onResetCallBg = viewModel::resetCallBg,
-                            onResetAppBg = viewModel::resetAppBg,
-                            onResetPopupBg = viewModel::resetPopupBg,
-                            onPickRingtoneFile = onPickRingtoneFile,
-                            onPickSystemRingtone = onPickSystemRingtone,
-                            onPreviewRingtone = onPreviewRingtone,
-                            onResetRingtone = {
-                                onStopRingtonePreview()
-                                viewModel.resetRingtone()
-                            },
-                            onSetThemeMode = viewModel::setThemeMode,
-                            onSetProfileName = viewModel::setProfileName,
-                            onSetSoundEnabled = viewModel::setSoundEnabled,
-                            onSetVibrationEnabled = viewModel::setVibrationEnabled,
-                            onSetSwipeCardsEnabled = viewModel::setSwipeCardsEnabled,
-                            onSetSwipeConfirmEnabled = viewModel::setSwipeConfirmCallEnabled,
-                            onSetVibrateOnConnect = viewModel::setVibrateOnConnectEnabled,
-                            onSetCallBgBrightness = viewModel::setCallBgBrightness,
-                            onSetSpeedDial = viewModel::setSpeedDial,
-                            onSetQuickReplies = viewModel::setQuickReplies,
-                            onToggleBlock = viewModel::toggleBlocked
-                        )
-                    }
+                    DialerTab.SETTINGS -> SettingsScreen(
+                        state = state,
+                        backdrop = bgBackdrop,
+                        onRequestDefaultDialer = onRequestDefaultDialer,
+                        onOpenOverlayPermission = onOpenOverlayPermission,
+                        onOpenFullScreenIntentSettings = onOpenFullScreenIntentSettings,
+                        onOpenNotificationSettings = onOpenNotificationSettings,
+                        onTestFloatingPopup = onTestFloatingPopup,
+                        onTestHeadsUpBanner = onTestHeadsUpBanner,
+                        onPreviewCallScreen = onPreviewCallScreen,
+                        onPickCallBg = onPickCallBg,
+                        onPickAppBg = onPickAppBg,
+                        onPickPopupBg = onPickPopupBg,
+                        onResetCallBg = viewModel::resetCallBg,
+                        onResetAppBg = viewModel::resetAppBg,
+                        onResetPopupBg = viewModel::resetPopupBg,
+                        onPickRingtoneFile = onPickRingtoneFile,
+                        onPickSystemRingtone = onPickSystemRingtone,
+                        onPreviewRingtone = onPreviewRingtone,
+                        onResetRingtone = {
+                            onStopRingtonePreview()
+                            viewModel.resetRingtone()
+                        },
+                        onSetThemeMode = viewModel::setThemeMode,
+                        onSetProfileName = viewModel::setProfileName,
+                        onSetSoundEnabled = viewModel::setSoundEnabled,
+                        onSetVibrationEnabled = viewModel::setVibrationEnabled,
+                        onSetSwipeCardsEnabled = viewModel::setSwipeCardsEnabled,
+                        onSetSwipeConfirmEnabled = viewModel::setSwipeConfirmCallEnabled,
+                        onSetVibrateOnConnect = viewModel::setVibrateOnConnectEnabled,
+                        onSetCallBgBrightness = viewModel::setCallBgBrightness,
+                        onSetSpeedDial = viewModel::setSpeedDial,
+                        onSetQuickReplies = viewModel::setQuickReplies,
+                        onToggleBlock = viewModel::toggleBlocked
+                    )
                 }
             }
 
-            // LAYER 2A: Live Active Call Return Banner (top floating Liquid Glass pill!)
+            // LAYER 2A: Live Active Call Return Banner
             LiquidGlassBannerHost(
                 visible = activeCall != null,
                 title = activeCall?.let {
                     it.name.ifBlank { DialerFormatter.formatForDisplay(it.phone) }.ifBlank { "Active Call" }
                 }.orEmpty(),
                 subtitle = when {
-                    activeCall?.isRinging == true -> "Incoming call · Tap to open"
-                    activeCall?.isOnHold == true -> "On hold · Tap to return"
-                    else -> "Active call · Tap to return"
+                    activeCall?.isRinging == true -> "Incoming call • Tap to open"
+                    activeCall?.isOnHold == true -> "On hold • Tap to return"
+                    else -> "Active call • Tap to return"
                 },
                 accentColor = if (activeCall?.isOnHold == true) palette.accentAmber else palette.accentGreen,
                 iconRes = R.drawable.ic_phone,
-                backdrop = floatingChromeBackdrop,
+                backdrop = bgBackdrop,
                 onClick = onReturnToActiveCall,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .windowInsetsPadding(WindowInsets.safeDrawing)
             )
 
-            // LAYER 2B: Floating iOS-26 Liquid Glass Bottom Tabs (Kyant0/AndroidLiquidGlass!)
+            // LAYER 2B: Silky 60/120fps Floating iOS 26 Liquid Glass Tab Bar
             AnimatedVisibility(
                 visible = !state.isSearchOpen && state.selectedContactDetail == null,
-                enter = fadeIn(tween(200)) + slideInVertically(spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)) { it / 2 },
-                exit = fadeOut(tween(140)) + slideOutVertically { it / 2 },
+                enter = fadeIn(tween(180)) + slideInVertically(spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium)) { it / 2 },
+                exit = fadeOut(tween(130)) + slideOutVertically { it / 2 },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
             ) {
                 LiquidGlassBottomNav(
                     selectedTab = state.selectedTab,
-                    backdrop = floatingChromeBackdrop,
+                    backdrop = bgBackdrop,
                     onSelectTab = viewModel::selectTab
                 )
             }
 
-            // LAYER 2C: Dedicated Search Overlay (samples bgBackdrop cleanly — zero extra VideoView)
+            // LAYER 2C: Dedicated Search Overlay
             AnimatedVisibility(
                 visible = state.isSearchOpen,
-                enter = fadeIn(tween(200)) + slideInVertically(spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)) { it / 8 },
-                exit = fadeOut(tween(160)) + slideOutVertically { it / 8 },
+                enter = fadeIn(tween(180)) + slideInVertically(spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMedium)) { it / 10 },
+                exit = fadeOut(tween(140)) + slideOutVertically { it / 10 },
                 modifier = Modifier.fillMaxSize()
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(palette.backgroundBase.copy(alpha = 0.88f))
+                        .background(palette.backgroundBase.copy(alpha = 0.92f))
                 ) {
                     SearchScreen(
                         state = state,
@@ -321,15 +303,15 @@ fun MainDialerScaffold(
             // LAYER 2D: Dedicated Contact Details Overlay
             AnimatedVisibility(
                 visible = state.selectedContactDetail != null,
-                enter = fadeIn(tween(220)) + slideInHorizontally(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)) { it / 3 },
-                exit = fadeOut(tween(170)) + slideOutHorizontally { it / 3 },
+                enter = fadeIn(tween(200)) + slideInHorizontally(spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMedium)) { it / 3 },
+                exit = fadeOut(tween(150)) + slideOutHorizontally { it / 3 },
                 modifier = Modifier.fillMaxSize()
             ) {
                 state.selectedContactDetail?.let { detail ->
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(palette.backgroundBase.copy(alpha = 0.90f))
+                            .background(palette.backgroundBase.copy(alpha = 0.94f))
                     ) {
                         ContactDetailsScreen(
                             target = detail,
@@ -350,7 +332,7 @@ fun MainDialerScaffold(
                 }
             }
 
-            // Confirm Outgoing Call Dialog (rendered via in-window Liquid Glass modal overlay!)
+            // Confirm Outgoing Call Dialog
             state.pendingConfirmCall?.let { target ->
                 GlassDialogFrame(
                     title = "Confirm Outgoing Call",
@@ -375,7 +357,7 @@ fun MainDialerScaffold(
                         Spacer(Modifier.height(18.dp))
                         SlideToAnswerTrack(
                             backdrop = bgBackdrop,
-                            promptLabel = "Slide to call",
+                            promptLabel = "Slide to call ››",
                             onAnswered = {
                                 viewModel.dismissConfirmCall()
                                 onConfirmCallNow(target.displayName(), target.phone, target.photoUri)
@@ -390,17 +372,17 @@ fun MainDialerScaffold(
                 }
             }
 
-            // LAYER 3: In-window Liquid Glass Modal & Action Sheet Overlay (real live blur & lens refraction!)
+            // LAYER 3: In-window Liquid Glass Modal & Action Sheet Overlay
             AnimatedVisibility(
                 visible = modalHost.isVisible && modalHost.activeContent != null,
-                enter = fadeIn(tween(180)),
-                exit = fadeOut(tween(160)),
+                enter = fadeIn(tween(170)),
+                exit = fadeOut(tween(140)),
                 modifier = Modifier.fillMaxSize()
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = if (palette.isDark) 0.45f else 0.25f))
+                        .background(Color.Black.copy(alpha = if (palette.isDark) 0.48f else 0.28f))
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -411,12 +393,12 @@ fun MainDialerScaffold(
                     AnimatedVisibility(
                         visible = modalHost.isVisible,
                         enter = scaleIn(
-                            animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
-                            initialScale = 0.88f
-                        ) + fadeIn(tween(160)),
-                        exit = scaleOut(tween(140), targetScale = 0.92f) + fadeOut(tween(140))
+                            animationSpec = spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMedium),
+                            initialScale = 0.90f
+                        ) + fadeIn(tween(150)),
+                        exit = scaleOut(tween(130), targetScale = 0.93f) + fadeOut(tween(130))
                     ) {
-                        modalHost.activeContent?.invoke(floatingChromeBackdrop) {
+                        modalHost.activeContent?.invoke(bgBackdrop) {
                             modalHost.requestDismiss()
                         }
                     }
@@ -426,7 +408,7 @@ fun MainDialerScaffold(
             // LAYER 4: Liquid Glass Toast Pill
             GlassToastHost(
                 message = state.toastMessage,
-                backdrop = floatingChromeBackdrop,
+                backdrop = bgBackdrop,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()

@@ -1,8 +1,10 @@
 package com.my.dialer
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.RectF
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -10,12 +12,15 @@ import android.os.Looper
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.my.dialer.data.DialerPreferences
 import com.my.dialer.telecom.CallNotificationManager
@@ -41,6 +46,13 @@ class IncomingCallActivity : ComponentActivity() {
     private var extraPhotoUri by mutableStateOf<String?>(null)
     private var extraMode by mutableStateOf(MODE_INCOMING)
     private var fromTelecom = false
+    private var isFromPopup by mutableStateOf(false)
+    private var isCollapsingToPopup by mutableStateOf(false)
+    private var isPreviewCall by mutableStateOf(false)
+    private var previewActiveMode by mutableStateOf(false)
+    private var popupStartRect by mutableStateOf<RectF?>(null)
+    private var transitionToken: Long = 0L
+    private var skipFinishTransition = false
 
     private var isSilenced by mutableStateOf(false)
     private var isRecording by mutableStateOf(false)
@@ -62,36 +74,42 @@ class IncomingCallActivity : ComponentActivity() {
             @Suppress("DEPRECATION")
             window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
         }
+
+        readExtras(intent)
+        if (isFromPopup) {
+            applyOpenTransition(0, 0)
+        } else {
+            applyOpenTransition(R.anim.call_open_enter, 0)
+            if (CallPresentationCoordinator.state != CallUiState.POPUP_EXPANDING_TO_FULLSCREEN) {
+                FloatingCallPopupManager.dismissImmediate()
+            }
+        }
+
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
 
-        val token = intent.getLongExtra(EXTRA_TRANSITION_TOKEN, 0L)
-        if (intent.getBooleanExtra(EXTRA_FROM_POPUP, false) && token != 0L) {
-            CallPresentationCoordinator.onActivityFirstFrameTakeover(token)
-            CallPresentationCoordinator.completePopupExpand(token)
-        } else if (CallPresentationCoordinator.state != CallUiState.POPUP_EXPANDING_TO_FULLSCREEN) {
-            FloatingCallPopupManager.dismissImmediate()
-        }
-
-        readExtras(intent)
-
         setContent {
             val snapshot by DialerInCallService.activeCall.collectAsState()
             val liveSnap = snapshot
-            var sawLiveCall by androidx.compose.runtime.remember { mutableStateOf(false) }
+            var sawLiveCall by remember { mutableStateOf(false) }
 
-            androidx.compose.runtime.LaunchedEffect(liveSnap) {
+            LaunchedEffect(liveSnap) {
                 if (liveSnap != null) {
                     sawLiveCall = true
-                } else if (sawLiveCall && !isFinishing) {
+                } else if (sawLiveCall && !isFinishing && !isPreviewCall) {
                     stopRecordingQuietly()
                     finish()
                 }
             }
 
+            BackHandler {
+                triggerCollapseOrFinish()
+            }
+
             val mode = when {
+                isPreviewCall && previewActiveMode -> CallScreenMode.ACTIVE
                 liveSnap != null && liveSnap.isActive -> CallScreenMode.ACTIVE
                 liveSnap != null && liveSnap.isRinging -> CallScreenMode.INCOMING
                 liveSnap != null && !liveSnap.isIncoming -> CallScreenMode.OUTGOING
@@ -104,7 +122,7 @@ class IncomingCallActivity : ComponentActivity() {
                 name = liveSnap?.name?.ifBlank { extraName } ?: extraName,
                 phone = liveSnap?.phone?.ifBlank { extraPhone } ?: extraPhone,
                 photoUri = liveSnap?.photoUri ?: extraPhotoUri,
-                callStartMs = liveSnap?.callStartMs ?: 0L,
+                callStartMs = liveSnap?.callStartMs ?: if (isPreviewCall && previewActiveMode) System.currentTimeMillis() else 0L,
                 speakerOn = liveSnap?.speakerOn ?: false,
                 bluetoothOn = liveSnap?.bluetoothOn ?: false,
                 bluetoothAvailable = liveSnap?.bluetoothAvailable ?: false,
@@ -117,14 +135,20 @@ class IncomingCallActivity : ComponentActivity() {
                 customBgUri = DialerPreferences.getCallBgUri(this),
                 customBgIsVideo = DialerPreferences.isCallBgVideo(this),
                 bgBrightnessPct = DialerPreferences.getCallBgBrightness(this),
-                toastMessage = toastMessage
+                toastMessage = toastMessage,
+                isFromPopup = isFromPopup,
+                popupStartRect = popupStartRect,
+                isCollapsingToPopup = isCollapsingToPopup
             )
 
             PremiumDialerTheme(forceDark = true) {
                 CallScreen(
                     model = model,
                     onAnswer = {
-                        if (fromTelecom || DialerInCallService.hasActiveLiveCall()) {
+                        if (isPreviewCall) {
+                            previewActiveMode = true
+                            showToast("Preview: Active Call UI")
+                        } else if (fromTelecom || DialerInCallService.hasActiveLiveCall()) {
                             DialerInCallService.answerCall()
                             if (DialerPreferences.isVibrateOnConnectEnabled(this)) {
                                 TelecomHelper.vibrateShort(this, 32L)
@@ -136,7 +160,9 @@ class IncomingCallActivity : ComponentActivity() {
                     },
                     onDeclineOrEnd = {
                         stopRecordingQuietly()
-                        DialerInCallService.disconnectCallFromUi("fullscreen_end")
+                        if (!isPreviewCall) {
+                            DialerInCallService.disconnectCallFromUi("fullscreen_end")
+                        }
                         finish()
                     },
                     onSilence = {
@@ -156,19 +182,35 @@ class IncomingCallActivity : ComponentActivity() {
                         showToast(if (scheduled) "Reminder set for 1 hour" else "Unable to schedule reminder")
                     },
                     onSendQuickReply = { reply ->
-                        val rejectedViaTelecom = DialerInCallService.rejectWithMessage(reply)
-                        if (!rejectedViaTelecom) {
-                            TelecomHelper.sendSms(this, model.phone, reply)
-                            DialerInCallService.disconnectCallFromUi("quick_reply")
+                        if (isPreviewCall) {
+                            showToast("Preview reply: $reply")
+                            finish()
+                        } else {
+                            val rejectedViaTelecom = DialerInCallService.rejectWithMessage(reply)
+                            if (!rejectedViaTelecom) {
+                                TelecomHelper.sendSms(this, model.phone, reply)
+                                DialerInCallService.disconnectCallFromUi("quick_reply")
+                            }
+                            finish()
                         }
-                        finish()
                     },
-                    onToggleSpeaker = { DialerInCallService.setSpeakerEnabled(!model.speakerOn) },
-                    onToggleMute = { DialerInCallService.setMutedEnabled(!model.mutedOn) },
-                    onToggleBluetooth = { DialerInCallService.setBluetoothEnabled(!model.bluetoothOn) },
-                    onToggleHold = { DialerInCallService.setHold(!model.onHold) },
+                    onToggleSpeaker = {
+                        if (isPreviewCall) showToast("Speaker toggled") else DialerInCallService.setSpeakerEnabled(!model.speakerOn)
+                    },
+                    onToggleMute = {
+                        if (isPreviewCall) showToast("Mute toggled") else DialerInCallService.setMutedEnabled(!model.mutedOn)
+                    },
+                    onToggleBluetooth = {
+                        if (isPreviewCall) showToast("Bluetooth toggled") else DialerInCallService.setBluetoothEnabled(!model.bluetoothOn)
+                    },
+                    onToggleHold = {
+                        if (isPreviewCall) showToast("Hold toggled") else DialerInCallService.setHold(!model.onHold)
+                    },
                     onToggleRecord = {
-                        if (isRecording) {
+                        if (isPreviewCall) {
+                            isRecording = !isRecording
+                            showToast(if (isRecording) "Recording preview" else "Stopped")
+                        } else if (isRecording) {
                             val saved = recorder.stop()
                             isRecording = false
                             showToast(if (saved != null) "Recording saved" else "No audio recorded")
@@ -183,26 +225,81 @@ class IncomingCallActivity : ComponentActivity() {
                     },
                     onDtmfDigit = { digit ->
                         TelecomHelper.playKeyFeedback(this, digit.toString())
-                        DialerInCallService.playDtmfDigit(digit)
+                        if (!isPreviewCall) DialerInCallService.playDtmfDigit(digit)
                     },
-                    onBackCollapse = {
-                        if (DialerInCallService.isIncomingRingingActive()) {
+                    onBackCollapse = ::triggerCollapseOrFinish,
+                    onPopupTakeoverReady = {
+                        if (transitionToken != 0L) {
+                            CallPresentationCoordinator.onActivityFirstFrameTakeover(transitionToken)
+                            CallPresentationCoordinator.completePopupExpand(transitionToken)
+                        } else if (isPreviewCall) {
+                            FloatingCallPopupManager.dismissImmediate(force = true)
+                        }
+                    },
+                    onCollapseAnimationFinished = {
+                        skipFinishTransition = true
+                        if (isPreviewCall) {
+                            FloatingCallPopupManager.showPreview(this, extraName.ifBlank { "Aarav Sharma" }, extraPhone.ifBlank { "+91 98765 43210" })
+                        } else if (DialerInCallService.isIncomingRingingActive()) {
                             val showed = FloatingCallPopupManager.canShowOverlay(this) &&
                                 !DialerInCallService.isDeviceLockedOrScreenOff(this) &&
                                 FloatingCallPopupManager.show(
                                     this,
                                     CallPresentationCoordinator.activeSessionId,
-                                    model.name,
-                                    model.phone,
-                                    model.photoUri
+                                    extraName,
+                                    extraPhone,
+                                    extraPhotoUri
                                 )
-                            if (!showed) {
-                                DialerInCallService.fallbackToHeadsUpBanner(this)
-                            }
+                            if (!showed) DialerInCallService.fallbackToHeadsUpBanner(this)
                         }
                         finish()
                     }
                 )
+            }
+        }
+    }
+
+    private fun triggerCollapseOrFinish() {
+        val canMorphBack = (isPreviewCall && FloatingCallPopupManager.canShowOverlay(this)) ||
+            (DialerInCallService.isIncomingRingingActive() &&
+                FloatingCallPopupManager.canShowOverlay(this) &&
+                !DialerInCallService.isDeviceLockedOrScreenOff(this))
+        if (canMorphBack && !isCollapsingToPopup) {
+            isCollapsingToPopup = true
+        } else {
+            finish()
+        }
+    }
+
+    private fun applyOpenTransition(enterRes: Int, exitRes: Int) {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                overrideActivityTransition(Activity.OVERRIDE_TRANSITION_OPEN, enterRes, exitRes)
+            } else {
+                @Suppress("DEPRECATION")
+                overridePendingTransition(enterRes, exitRes)
+            }
+        }
+    }
+
+    override fun finish() {
+        super.finish()
+        runCatching {
+            if (skipFinishTransition) {
+                skipFinishTransition = false
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    overrideActivityTransition(Activity.OVERRIDE_TRANSITION_CLOSE, 0, 0)
+                } else {
+                    @Suppress("DEPRECATION")
+                    overridePendingTransition(0, 0)
+                }
+            } else {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    overrideActivityTransition(Activity.OVERRIDE_TRANSITION_CLOSE, R.anim.app_open_enter, R.anim.call_close_exit)
+                } else {
+                    @Suppress("DEPRECATION")
+                    overridePendingTransition(0, R.anim.call_close_exit)
+                }
             }
         }
     }
@@ -216,7 +313,7 @@ class IncomingCallActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         isUiVisible = true
-        if (CallPresentationCoordinator.state != CallUiState.POPUP_EXPANDING_TO_FULLSCREEN) {
+        if (CallPresentationCoordinator.state != CallUiState.POPUP_EXPANDING_TO_FULLSCREEN && !isFromPopup) {
             FloatingCallPopupManager.dismissImmediate()
         }
         if (DialerInCallService.isCurrentlyAnswered()) {
@@ -229,7 +326,7 @@ class IncomingCallActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         isUiVisible = false
-        if (!isFinishing && DialerInCallService.hasActiveLiveCall()) {
+        if (!isFinishing && !isCollapsingToPopup && DialerInCallService.hasActiveLiveCall()) {
             DialerInCallService.refreshNotificationFromUi(this)
         }
     }
@@ -242,11 +339,15 @@ class IncomingCallActivity : ComponentActivity() {
     }
 
     private fun readExtras(intent: Intent) {
-        extraName = intent.getStringExtra(EXTRA_NAME).orEmpty()
+        extraName = intent.getStringExtra(EXTRA_NAME).orEmpty().ifBlank { "Aarav Sharma" }
         extraPhone = intent.getStringExtra(EXTRA_PHONE).orEmpty()
         extraPhotoUri = intent.getStringExtra(EXTRA_PHOTO_URI)
         extraMode = intent.getStringExtra(EXTRA_MODE) ?: MODE_INCOMING
         fromTelecom = intent.getBooleanExtra(EXTRA_FROM_TELECOM, false)
+        isPreviewCall = intent.getBooleanExtra(EXTRA_PREVIEW_MODE, false)
+        transitionToken = intent.getLongExtra(EXTRA_TRANSITION_TOKEN, 0L)
+        isFromPopup = intent.getBooleanExtra(EXTRA_FROM_POPUP, false)
+        popupStartRect = CallPresentationCoordinator.lastKnownPopupScreenRect?.let { RectF(it) }
     }
 
     private fun startCallRecording() {
@@ -256,10 +357,10 @@ class IncomingCallActivity : ComponentActivity() {
     }
 
     private fun stopRecordingQuietly() {
-        if (isRecording) {
+        if (isRecording && !isPreviewCall) {
             recorder.stop()
-            isRecording = false
         }
+        isRecording = false
     }
 
     private fun showToast(msg: String) {
@@ -275,6 +376,7 @@ class IncomingCallActivity : ComponentActivity() {
         const val EXTRA_MODE = "extra_call_mode"
         const val EXTRA_FROM_TELECOM = "extra_from_telecom"
         const val EXTRA_FROM_POPUP = "extra_from_popup"
+        const val EXTRA_PREVIEW_MODE = "extra_preview_mode"
         const val EXTRA_TRANSITION_TOKEN = "extra_transition_token"
         const val MODE_INCOMING = "INCOMING"
         const val MODE_OUTGOING = "OUTGOING"

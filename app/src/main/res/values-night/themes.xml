@@ -1,10 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <style name="DialerWindowAnimations" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/app_open_enter</item>
+        <item name="android:activityCloseExitAnimation">@anim/app_close_exit</item>
+        <item name="android:taskOpenEnterAnimation">@anim/app_open_enter</item>
+        <item name="android:taskCloseExitAnimation">@anim/app_close_exit</item>
+    </style>
+
     <style name="Theme.PremiumDialer" parent="android:Theme.Material.NoActionBar">
         <item name="android:colorPrimary">@color/primary_blue</item>
         <item name="android:colorPrimaryDark">@color/bg_primary</item>
         <item name="android:colorAccent">@color/primary_blue</item>
         <item name="android:windowBackground">@color/bg_primary</item>
         <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowAnimationStyle">@style/DialerWindowAnimations</item>
     </style>
 </resources>

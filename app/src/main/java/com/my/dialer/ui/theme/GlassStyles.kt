@@ -92,10 +92,10 @@ object DialerGlassStyles {
         palette: DialerGlassPalette = LocalDialerGlass.current,
         surfaceColor: Color = palette.surfaceGlassElevated,
         tintColor: Color = Color.Unspecified,
-        blurRadius: Dp = 6.dp,
-        lensHeight: Dp = 12.dp,
-        lensAmount: Dp = 20.dp,
-        shadowRadius: Dp = 10.dp
+        blurRadius: Dp = 5.dp,
+        lensHeight: Dp = 10.dp,
+        lensAmount: Dp = 15.dp,
+        shadowRadius: Dp = 8.dp
     ): Modifier = liquidGlassSurface(
         backdrop = backdrop,
         palette = palette,
@@ -106,8 +106,8 @@ object DialerGlassStyles {
         tintColor = tintColor,
         surfaceColor = surfaceColor,
         shadowRadius = shadowRadius,
-        chromaticAberration = true,
-        innerShadowAlpha = 0.10f
+        chromaticAberration = false,
+        innerShadowAlpha = 0.08f
     )
 
     @Composable

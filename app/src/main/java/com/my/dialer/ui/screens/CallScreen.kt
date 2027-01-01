@@ -1,12 +1,14 @@
 package com.my.dialer.ui.screens
 
 import android.graphics.Bitmap
+import android.graphics.RectF
 import android.net.Uri
 import android.widget.VideoView
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.EaseInOutSine
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -22,7 +24,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -65,14 +66,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -85,7 +94,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -99,7 +111,7 @@ import com.kyant.shapes.Capsule
 import com.my.dialer.R
 import com.my.dialer.data.DialerFormatter
 import com.my.dialer.data.ImageLoader
-import com.my.dialer.ui.components.GlassAvatar
+import com.my.dialer.telecom.CallMotionTokens
 import com.my.dialer.ui.components.GlassToastHost
 import com.my.dialer.ui.components.liquid.InteractiveHighlight
 import com.my.dialer.ui.theme.DialerGlassStyles.liquidGlassCallSurface
@@ -130,18 +142,37 @@ data class CallScreenUiModel(
     val customBgUri: String?,
     val customBgIsVideo: Boolean,
     val bgBrightnessPct: Int,
-    val toastMessage: String?
+    val toastMessage: String?,
+    val isFromPopup: Boolean = false,
+    val popupStartRect: RectF? = null,
+    val isCollapsingToPopup: Boolean = false
 ) {
     fun displayName(): String = if (name.isNotBlank() && name != phone) name else {
         if (phone.isNotBlank()) DialerFormatter.formatForDisplay(phone) else "Unknown Caller"
     }
-    fun initial(): String = displayName().trim().firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "#"
+}
+
+private class MorphClipShape(
+    private val left: Float,
+    private val top: Float,
+    private val right: Float,
+    private val bottom: Float,
+    private val radius: Float
+) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val l = left.coerceIn(0f, (size.width - 1f).coerceAtLeast(0f))
+        val t = top.coerceIn(0f, (size.height - 1f).coerceAtLeast(0f))
+        val r = right.coerceIn(l + 1f, size.width.coerceAtLeast(l + 1f))
+        val b = bottom.coerceIn(t + 1f, size.height.coerceAtLeast(t + 1f))
+        val rad = radius.coerceAtLeast(0f)
+        return Outline.Rounded(RoundRect(l, t, r, b, CornerRadius(rad, rad)))
+    }
 }
 
 /**
- * Flagship Call Screen powered by Kyant0/AndroidLiquidGlass (Backdrop 2.0.2).
- * `callBgBackdrop` wraps ONLY CallWallpaperBackdrop, so every glass pill, dock, sheet,
- * and SlideToAnswerTrack refracts the wallpaper/video with ZERO draw cycles.
+ * Exact restoration of the original NewProject20.zip / Dialer Incoming & Active Call UI,
+ * upgraded ONLY to Kyant0/AndroidLiquidGlass (Backdrop 2.0.2) with seamless
+ * Popup <-> Fullscreen shared-geometry morphing and original entrance choreography!
  */
 @Composable
 fun CallScreen(
@@ -158,13 +189,70 @@ fun CallScreen(
     onToggleRecord: () -> Unit,
     onAddCall: () -> Unit,
     onDtmfDigit: (Char) -> Unit,
-    onBackCollapse: () -> Unit
+    onBackCollapse: () -> Unit,
+    onCollapseAnimationFinished: () -> Unit = {},
+    onPopupTakeoverReady: () -> Unit = {}
 ) {
     val callBgBackdrop = rememberLayerBackdrop()
+    val density = LocalDensity.current
+
     var showQuickReplies by remember { mutableStateOf(false) }
-    var showDtmfSheet by remember { mutableStateOf(false) }
+    var showExpandSheet by remember { mutableStateOf(false) }
+    var showKeypadInSheet by remember { mutableStateOf(false) }
+    var isVideoMode by remember { mutableStateOf(false) }
     var dtmfBuffer by remember { mutableStateOf("") }
     var elapsedSeconds by remember { mutableLongStateOf(0L) }
+
+    // Popup <-> Fullscreen shared-progress morph (exact FullScreenTransitionController.kt math!)
+    var morphProgress by remember { mutableFloatStateOf(if (model.isFromPopup) 0f else 1f) }
+    var morphTarget by remember(model.isFromPopup, model.isCollapsingToPopup) {
+        mutableFloatStateOf(if (model.isCollapsingToPopup) 0f else 1f)
+    }
+    val animMorph by animateFloatAsState(
+        targetValue = morphTarget,
+        animationSpec = tween(
+            durationMillis = if (model.isCollapsingToPopup) 340 else 420,
+            easing = LinearEasing
+        ),
+        finishedListener = { finalVal ->
+            if (model.isCollapsingToPopup && finalVal <= 0.01f) {
+                onCollapseAnimationFinished()
+            }
+        },
+        label = "popupMorph"
+    )
+
+    // Keep entrance choreography alive for normal (non-popup) launch
+    var entranceReady by remember { mutableStateOf(model.isFromPopup) }
+    val headerEntrance by animateFloatAsState(
+        targetValue = if (entranceReady) 1f else 0f,
+        animationSpec = tween(420, easing = FastOutSlowInEasing),
+        label = "headerEntrance"
+    )
+    val controlsEntrance by animateFloatAsState(
+        targetValue = if (entranceReady) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+        label = "controlsEntrance"
+    )
+
+    LaunchedEffect(Unit) {
+        if (model.isFromPopup) {
+            morphProgress = 0f
+            morphTarget = 1f
+            onPopupTakeoverReady()
+        } else {
+            delay(40L)
+            entranceReady = true
+        }
+    }
+
+    LaunchedEffect(model.isCollapsingToPopup) {
+        if (model.isCollapsingToPopup) {
+            morphTarget = 0f
+        }
+    }
+
+    val p = if (model.isFromPopup || model.isCollapsingToPopup) animMorph.coerceIn(0f, 1f) else morphProgress
 
     LaunchedEffect(model.mode, model.callStartMs, model.onHold) {
         if (model.mode == CallScreenMode.ACTIVE && !model.onHold) {
@@ -176,575 +264,649 @@ fun CallScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(Color(0xFF0A0D13))) {
-        // LAYER 0: Pure wallpaper/video recorded for real lens refraction across all call controls
-        CallWallpaperBackdrop(
-            posterUri = model.customBgUri ?: model.photoUri,
-            isVideo = model.customBgUri != null && model.customBgIsVideo,
-            brightnessPct = model.bgBrightnessPct,
-            modifier = Modifier
-                .fillMaxSize()
-                .layerBackdrop(callBgBackdrop)
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val fullW = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
+        val fullH = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
+        val statusBarApprox = with(density) { 36.dp.toPx() }
+        val startRect = model.popupStartRect ?: RectF(
+            with(density) { 14.dp.toPx() },
+            statusBarApprox + with(density) { 10.dp.toPx() },
+            fullW - with(density) { 14.dp.toPx() },
+            statusBarApprox + with(density) { 132.dp.toPx() }
         )
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 22.dp, vertical = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            // Top bar with collapse button + live status glass pill
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (model.mode == CallScreenMode.INCOMING) {
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .liquidGlassCallSurface(
-                                backdrop = callBgBackdrop,
-                                shape = Capsule(),
-                                surfaceColor = Color(0x40FFFFFF),
-                                blurRadius = 8.dp,
-                                lensHeight = 10.dp,
-                                lensAmount = 16.dp,
-                                shadowRadius = 8.dp
-                            )
-                            .clickable(onClick = onBackCollapse)
-                            .semantics { contentDescription = "Minimize to banner" },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_arrow_back),
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                } else {
-                    Spacer(Modifier.size(42.dp))
-                }
+        val bottomP = CallMotionTokens.phaseProgress(p, 0.00f, 0.56f)
+        val bottomE = CallMotionTokens.primaryEaseOut.getInterpolation(bottomP)
+        val horizE = CallMotionTokens.primaryEaseOut.getInterpolation(CallMotionTokens.phaseProgress(p, 0.04f, 0.62f))
+        val topE = CallMotionTokens.primaryEaseOut.getInterpolation(CallMotionTokens.phaseProgress(p, 0.22f, 0.80f))
+        val radE = CallMotionTokens.primaryEaseOut.getInterpolation(CallMotionTokens.phaseProgress(p, 0.28f, 0.90f))
 
-                CallStatusGlassPill(
-                    mode = model.mode,
-                    elapsedSeconds = elapsedSeconds,
-                    isMuted = model.mutedOn,
-                    isOnHold = model.onHold,
-                    isRecording = model.isRecording,
-                    backdrop = callBgBackdrop
-                )
-                Spacer(Modifier.size(42.dp))
-            }
+        val curL = startRect.left * (1f - horizE)
+        val curR = startRect.right + (fullW - startRect.right) * horizE
+        val curT = startRect.top * (1f - topE)
+        val curB = startRect.bottom + (fullH - startRect.bottom) * bottomE
+        val curRad = with(density) { CallMotionTokens.POPUP_CORNER_DP.dp.toPx() } * (1f - radE)
 
-            Spacer(Modifier.height(34.dp))
+        val isMorphing = p < 0.995f
 
-            // Caller Avatar with pulsing concentric liquid rings when ringing / calling
-            val ringTransition = rememberInfiniteTransition(label = "avatarRingPulse")
-            val ringPhase by ringTransition.animateFloat(
-                initialValue = 0f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(tween(1800, easing = FastOutSlowInEasing), RepeatMode.Restart),
-                label = "ringPhase"
-            )
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(148.dp)) {
-                if (model.mode != CallScreenMode.ACTIVE || model.onHold) {
-                    val rColor = if (model.onHold) Color(0xFFF59E0B) else Color(0xFF4C9AFF)
-                    Box(
-                        modifier = Modifier
-                            .size(104.dp)
-                            .scale(1f + 0.42f * ringPhase)
-                            .alpha((1f - ringPhase) * 0.55f)
-                            .clip(CircleShape)
-                            .border(2.dp, rColor, CircleShape)
-                    )
-                    val p2 = (ringPhase + 0.5f) % 1f
-                    Box(
-                        modifier = Modifier
-                            .size(104.dp)
-                            .scale(1f + 0.42f * p2)
-                            .alpha((1f - p2) * 0.45f)
-                            .clip(CircleShape)
-                            .border(1.5.dp, Color.White, CircleShape)
-                    )
-                }
-                GlassAvatar(
-                    photoUri = model.photoUri,
-                    initial = model.initial(),
-                    size = 98.dp,
-                    fontSizeSp = 36f,
-                    accentBackground = Color(0x404C9AFF),
-                    accentText = Color.White,
-                    modifier = Modifier.border(1.5.dp, Color(0x66FFFFFF), CircleShape)
-                )
-            }
-
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = model.displayName(),
-                style = MaterialTheme.typography.headlineLarge.copy(
-                    fontSize = if (model.displayName().length > 16) 26.sp else 34.sp,
-                    fontWeight = FontWeight.SemiBold
-                ),
-                color = Color.White,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (model.name.isNotBlank() && model.name != model.phone && model.phone.isNotBlank()) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = DialerFormatter.formatForDisplay(model.phone),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = Color(0xCCF1F5F9)
-                )
-            }
-
-            // Live animated audio equalizer bars during active unmuted call
-            AnimatedVisibility(
-                visible = model.mode == CallScreenMode.ACTIVE && !model.onHold && !model.mutedOn,
-                enter = fadeIn(tween(240)) + scaleIn(),
-                exit = fadeOut(tween(180)) + scaleOut()
-            ) {
-                CallWaveformBars(modifier = Modifier.padding(top = 18.dp))
-            }
-
-            Spacer(Modifier.weight(1f))
-
-            // Quick-Reply Sheet (Incoming)
-            AnimatedVisibility(
-                visible = showQuickReplies && model.mode == CallScreenMode.INCOMING,
-                enter = fadeIn(tween(180)) + scaleIn(spring(dampingRatio = 0.72f), initialScale = 0.92f) + slideInVertically { it / 3 },
-                exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.94f) + slideOutVertically { it / 3 }
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 14.dp)
-                        .liquidGlassCallSurface(
-                            backdrop = callBgBackdrop,
-                            shape = RoundedCornerShape(28.dp),
-                            surfaceColor = Color(0x66101828)
-                        )
-                        .padding(14.dp)
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "Reply & Decline",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color(0xCCFFFFFF),
-                            modifier = Modifier.padding(horizontal = 6.dp)
-                        )
-                        model.quickReplies.forEach { reply ->
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(Color(0x28FFFFFF))
-                                    .clickable {
-                                        showQuickReplies = false
-                                        onSendQuickReply(reply)
-                                    }
-                                    .padding(horizontal = 14.dp, vertical = 12.dp)
-                            ) {
-                                Text(reply, style = MaterialTheme.typography.bodyLarge, color = Color.White)
-                            }
-                        }
-                    }
-                }
-            }
-
-            // DTMF Keypad Sheet (Active/Outgoing)
-            AnimatedVisibility(
-                visible = showDtmfSheet && model.mode != CallScreenMode.INCOMING,
-                enter = fadeIn(tween(180)) + scaleIn(spring(dampingRatio = 0.72f), initialScale = 0.92f) + slideInVertically { it / 3 },
-                exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.94f) + slideOutVertically { it / 3 }
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 14.dp)
-                        .liquidGlassCallSurface(
-                            backdrop = callBgBackdrop,
-                            shape = RoundedCornerShape(28.dp),
-                            surfaceColor = Color(0x6E0F172A)
-                        )
-                        .padding(16.dp)
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = dtmfBuffer.ifEmpty { "Keypad" },
-                                style = MaterialTheme.typography.titleLarge,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.StartEllipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                text = "Hide",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color(0xFF60A5FA),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable { showDtmfSheet = false }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        listOf(
-                            listOf("1", "2", "3"),
-                            listOf("4", "5", "6"),
-                            listOf("7", "8", "9"),
-                            listOf("*", "0", "#")
-                        ).forEach { row ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 5.dp),
-                                horizontalArrangement = Arrangement.SpaceEvenly
-                            ) {
-                                row.forEach { d ->
-                                    Box(
-                                        modifier = Modifier
-                                            .size(58.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(0x2EFFFFFF))
-                                            .border(0.75.dp, Color(0x47FFFFFF), CircleShape)
-                                            .clickable {
-                                                dtmfBuffer += d
-                                                onDtmfDigit(d.first())
-                                            },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(d, fontSize = 22.sp, color = Color.White, fontWeight = FontWeight.Medium)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Bottom Mode Controls
-            AnimatedContent(
-                targetState = model.mode,
-                transitionSpec = {
-                    (fadeIn(tween(240)) + scaleIn(tween(260), initialScale = 0.94f)) togetherWith
-                        (fadeOut(tween(170)) + scaleOut(tween(180), targetScale = 0.96f))
-                },
-                label = "callModeControls"
-            ) { mode ->
-                if (mode == CallScreenMode.INCOMING) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(18.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceEvenly
-                        ) {
-                            CallMiniGlassButton(
-                                iconRes = R.drawable.ic_bell,
-                                label = "Remind",
-                                active = false,
-                                backdrop = callBgBackdrop,
-                                onClick = onRemind
-                            )
-                            CallMiniGlassButton(
-                                iconRes = R.drawable.ic_message,
-                                label = "Message",
-                                active = showQuickReplies,
-                                backdrop = callBgBackdrop,
-                                onClick = { showQuickReplies = !showQuickReplies }
-                            )
-                            CallMiniGlassButton(
-                                iconRes = R.drawable.ic_silence,
-                                label = if (model.isSilenced) "Silenced" else "Silence",
-                                active = model.isSilenced,
-                                activeColor = Color(0xFFF59E0B),
-                                backdrop = callBgBackdrop,
-                                onClick = onSilence
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            val decInteraction = remember { MutableInteractionSource() }
-                            val decPressed by decInteraction.collectIsPressedAsState()
-                            val decScale by animateFloatAsState(
-                                targetValue = if (decPressed) 0.90f else 1f,
-                                animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.6f),
-                                label = "decBtnScale"
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .size(64.dp)
-                                    .scale(decScale)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFFE53935))
-                                    .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
-                                    .clickable(
-                                        interactionSource = decInteraction,
-                                        indication = null,
-                                        onClick = onDeclineOrEnd
-                                    )
-                                    .semantics { contentDescription = "Decline call" },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_call_decline),
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(28.dp)
-                                )
-                            }
-
-                            SlideToAnswerTrack(
-                                backdrop = callBgBackdrop,
-                                onAnswered = onAnswer,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                } else {
-                    // Outgoing / Active Call Liquid Glass Dock
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(18.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .liquidGlassCallSurface(
-                                    backdrop = callBgBackdrop,
-                                    shape = RoundedCornerShape(32.dp),
-                                    tintColor = when {
-                                        model.onHold -> Color(0x36F59E0B)
-                                        model.speakerOn -> Color(0x2E4C9AFF)
-                                        else -> Color.Unspecified
-                                    },
-                                    surfaceColor = Color(0x5A111827)
-                                )
-                                .padding(vertical = 18.dp, horizontal = 12.dp)
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceEvenly
-                                ) {
-                                    CallDockButton(
-                                        iconRes = R.drawable.ic_mic_off,
-                                        label = if (model.mutedOn) "Unmute" else "Mute",
-                                        active = model.mutedOn,
-                                        enabled = mode == CallScreenMode.ACTIVE,
-                                        onClick = onToggleMute
-                                    )
-                                    CallDockButton(
-                                        iconRes = R.drawable.ic_keypad,
-                                        label = "Keypad",
-                                        active = showDtmfSheet,
-                                        enabled = true,
-                                        onClick = { showDtmfSheet = !showDtmfSheet }
-                                    )
-                                    CallDockButton(
-                                        iconRes = R.drawable.ic_speaker,
-                                        label = "Speaker",
-                                        active = model.speakerOn,
-                                        enabled = true,
-                                        onClick = onToggleSpeaker
-                                    )
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceEvenly
-                                ) {
-                                    CallDockButton(
-                                        iconRes = R.drawable.ic_bluetooth,
-                                        label = "Bluetooth",
-                                        active = model.bluetoothOn,
-                                        enabled = model.bluetoothAvailable || model.bluetoothOn,
-                                        onClick = onToggleBluetooth
-                                    )
-                                    CallDockButton(
-                                        iconRes = R.drawable.ic_hold,
-                                        label = if (model.onHold) "Resume" else "Hold",
-                                        active = model.onHold,
-                                        activeColor = Color(0xFFF59E0B),
-                                        enabled = mode == CallScreenMode.ACTIVE,
-                                        onClick = onToggleHold
-                                    )
-                                    CallDockButton(
-                                        iconRes = R.drawable.ic_record,
-                                        label = if (model.isRecording) "Stop" else "Record",
-                                        active = model.isRecording,
-                                        activeColor = Color(0xFFEF4444),
-                                        enabled = mode == CallScreenMode.ACTIVE,
-                                        onClick = onToggleRecord
-                                    )
-                                    CallDockButton(
-                                        iconRes = R.drawable.ic_add_call,
-                                        label = "Add",
-                                        active = false,
-                                        enabled = mode == CallScreenMode.ACTIVE,
-                                        onClick = onAddCall
-                                    )
-                                }
-                            }
-                        }
-
-                        val endInteraction = remember { MutableInteractionSource() }
-                        val endPressed by endInteraction.collectIsPressedAsState()
-                        val endScale by animateFloatAsState(
-                            targetValue = if (endPressed) 0.90f else 1f,
-                            animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.6f),
-                            label = "endBtnScale"
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(70.dp)
-                                .scale(endScale)
-                                .clip(CircleShape)
-                                .background(Color(0xFFE53935))
-                                .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
-                                .clickable(
-                                    interactionSource = endInteraction,
-                                    indication = null,
-                                    onClick = onDeclineOrEnd
-                                )
-                                .semantics { contentDescription = "End call" },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_call_decline),
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(30.dp)
-                            )
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-        }
-
-        GlassToastHost(
-            message = model.toastMessage,
-            backdrop = callBgBackdrop,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(bottom = 112.dp)
-        )
-    }
-}
-
-@Composable
-private fun CallWaveformBars(modifier: Modifier = Modifier) {
-    val infinite = rememberInfiniteTransition(label = "callWave")
-    val bars = listOf(0.3f, 0.7f, 1f, 0.6f, 0.85f, 0.45f)
-    Row(
-        modifier = modifier.height(22.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        bars.forEachIndexed { idx, peak ->
-            val phase by infinite.animateFloat(
-                initialValue = 0.25f,
-                targetValue = peak,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(460 + idx * 95, easing = EaseInOutSine),
-                    repeatMode = RepeatMode.Reverse
-                ),
-                label = "wave_$idx"
-            )
+        // Subtle dimming scrim behind expanding popup surface
+        if (isMorphing) {
             Box(
                 modifier = Modifier
-                    .width(4.dp)
-                    .height((22f * phase).dp.coerceAtLeast(5.dp))
-                    .clip(Capsule())
-                    .background(Color(0xCC34C759))
+                    .fillMaxSize()
+                    .background(Color(0xFF05070C).copy(alpha = (p * 0.72f).coerceIn(0f, 0.72f)))
+            )
+        }
+
+        // Single continuous expanding call surface (matches FullScreenTransitionController.kt!)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(
+                    if (isMorphing) {
+                        Modifier.clip(MorphClipShape(curL, curT, curR, curB, curRad))
+                    } else Modifier
+                )
+                .background(Color(0xFF05070C))
+        ) {
+            // LAYER 0: Exact original full-bleed Contact Poster with Ken Burns ambient drift
+            CallPosterBackdrop(
+                posterUri = model.customBgUri ?: model.photoUri,
+                isVideo = model.customBgUri != null && model.customBgIsVideo,
+                brightnessPct = model.bgBrightnessPct,
+                morphProgress = p,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .layerBackdrop(callBgBackdrop)
+            )
+
+            // Foreground content matching NewProject20 activity_incoming_call.xml exact spacing
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 24.dp, bottom = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                // ===== TOP CONTACT POSTER HEADER (exact NewProject20 design — NO circular avatar!) =====
+                val hdrE = if (isMorphing) CallMotionTokens.primaryEaseOut.getInterpolation(CallMotionTokens.phaseProgress(p, 0.12f, 0.74f)) else headerEntrance
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            alpha = if (isMorphing) 0.85f + 0.15f * hdrE else hdrE
+                            translationY = -with(density) { 18.dp.toPx() } * (1f - hdrE)
+                            scaleX = 0.94f + 0.06f * hdrE
+                            scaleY = 0.94f + 0.06f * hdrE
+                        },
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    OriginalStatusGlassPill(
+                        mode = model.mode,
+                        elapsedSeconds = elapsedSeconds,
+                        isMuted = model.mutedOn,
+                        isOnHold = model.onHold,
+                        isRecording = model.isRecording,
+                        backdrop = callBgBackdrop
+                    )
+
+                    Spacer(Modifier.height(12.dp))
+
+                    val titleText = model.displayName()
+                    Text(
+                        text = titleText,
+                        style = MaterialTheme.typography.displayLarge.copy(
+                            fontSize = when {
+                                titleText.length > 18 -> 34.sp
+                                titleText.length > 12 -> 42.sp
+                                else -> 50.sp
+                            },
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = (-1.6).sp,
+                            lineHeight = when {
+                                titleText.length > 18 -> 34.sp
+                                titleText.length > 12 -> 40.sp
+                                else -> 46.sp
+                            },
+                            shadow = Shadow(
+                                color = Color(0x88000000),
+                                offset = Offset(0f, 4f),
+                                blurRadius = 20f
+                            )
+                        ),
+                        color = Color.White,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Spacer(Modifier.height(6.dp))
+
+                    val subText = if (model.phone.isNotBlank()) {
+                        "${DialerFormatter.formatForDisplay(model.phone)} • Mobile"
+                    } else {
+                        "Mobile • HD Voice"
+                    }
+                    Text(
+                        text = subText,
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            shadow = Shadow(
+                                color = Color(0x66000000),
+                                offset = Offset(0f, 2f),
+                                blurRadius = 8f
+                            )
+                        ),
+                        color = Color(0xB8FFFFFF),
+                        textAlign = TextAlign.Center
+                    )
+                }
+
+                Spacer(Modifier.weight(1f))
+
+                // Bottom Controls Container with original choreographed entrance
+                val ctrlE = if (isMorphing) CallMotionTokens.primaryEaseOut.getInterpolation(CallMotionTokens.phaseProgress(p, 0.24f, 0.84f)) else controlsEntrance
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            alpha = ctrlE.coerceIn(0f, 1f)
+                            translationY = with(density) { 28.dp.toPx() } * (1f - ctrlE)
+                        }
+                ) {
+                    AnimatedContent(
+                        targetState = model.mode,
+                        transitionSpec = {
+                            (fadeIn(tween(240)) + scaleIn(tween(260), initialScale = 0.95f)) togetherWith
+                                (fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.97f))
+                        },
+                        label = "callStateSwitch"
+                    ) { mode ->
+                        if (mode == CallScreenMode.INCOMING) {
+                            // ===== STATE 1: EXACT ORIGINAL INCOMING CALL DESIGN =====
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                // Expandable Quick-Reply Glass Sheet
+                                AnimatedVisibility(
+                                    visible = showQuickReplies,
+                                    enter = fadeIn(tween(180)) + slideInVertically(spring(dampingRatio = 0.72f)) { it / 3 },
+                                    exit = fadeOut(tween(150)) + slideOutVertically { it / 3 }
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(bottom = 14.dp)
+                                            .liquidGlassCallSurface(
+                                                backdrop = callBgBackdrop,
+                                                shape = RoundedCornerShape(28.dp),
+                                                surfaceColor = Color(0x5A121826),
+                                                blurRadius = 14.dp,
+                                                lensHeight = 14.dp,
+                                                lensAmount = 20.dp
+                                            )
+                                            .padding(14.dp)
+                                    ) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Text(
+                                                text = "QUICK REPLY",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    letterSpacing = 0.6.sp
+                                                ),
+                                                color = Color(0x99FFFFFF),
+                                                modifier = Modifier.padding(start = 6.dp, bottom = 2.dp)
+                                            )
+                                            model.quickReplies.take(3).forEach { reply ->
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(16.dp))
+                                                        .background(Color(0x22FFFFFF))
+                                                        .border(0.75.dp, Color(0x38FFFFFF), RoundedCornerShape(16.dp))
+                                                        .clickable {
+                                                            showQuickReplies = false
+                                                            onSendQuickReply(reply)
+                                                        }
+                                                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                                                ) {
+                                                    Text(reply, color = Color.White, fontSize = 14.sp)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // 3-Pill Clear Liquid Glass Utility Bar (Remind / Message / Silence)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    OriginalIncomingPill(
+                                        iconRes = R.drawable.ic_bell,
+                                        label = "Remind",
+                                        active = false,
+                                        backdrop = callBgBackdrop,
+                                        onClick = onRemind,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    OriginalIncomingPill(
+                                        iconRes = R.drawable.ic_message,
+                                        label = "Message",
+                                        active = showQuickReplies,
+                                        backdrop = callBgBackdrop,
+                                        onClick = { showQuickReplies = !showQuickReplies },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    OriginalIncomingPill(
+                                        iconRes = R.drawable.ic_silence,
+                                        label = if (model.isSilenced) "Silenced" else "Silence",
+                                        active = model.isSilenced,
+                                        activeTint = Color(0xFFFF9F0A),
+                                        backdrop = callBgBackdrop,
+                                        onClick = onSilence,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+
+                                // Split Action Bar: 78dp Crimson Decline Glass Orb + Slide-to-Answer Track
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(82.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    val decScope = rememberCoroutineScope()
+                                    val decHighlight = remember(decScope) { InteractiveHighlight(decScope) }
+                                    val decInteraction = remember { MutableInteractionSource() }
+                                    val decPressed by decInteraction.collectIsPressedAsState()
+                                    val decScale by animateFloatAsState(
+                                        targetValue = if (decPressed) 1.05f else 1f,
+                                        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+                                        label = "declineOrbScale"
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(78.dp)
+                                            .graphicsLayer {
+                                                scaleX = decScale
+                                                scaleY = decScale
+                                            }
+                                            .liquidGlassCallSurface(
+                                                backdrop = callBgBackdrop,
+                                                shape = Capsule(),
+                                                tintColor = Color(0x8FFF3B30),
+                                                surfaceColor = Color(0x33FF3B30),
+                                                blurRadius = 10.dp,
+                                                lensHeight = 15.dp,
+                                                lensAmount = 22.dp,
+                                                shadowRadius = 14.dp
+                                            )
+                                            .then(decHighlight.modifier)
+                                            .then(decHighlight.gestureModifier)
+                                            .clickable(
+                                                interactionSource = decInteraction,
+                                                indication = null,
+                                                onClick = onDeclineOrEnd
+                                            )
+                                            .semantics { contentDescription = "Decline call" },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_call_decline),
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(30.dp)
+                                        )
+                                    }
+
+                                    SlideToAnswerTrack(
+                                        backdrop = callBgBackdrop,
+                                        onAnswered = onAnswer,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        } else {
+                            // ===== STATE 2: EXACT ORIGINAL IN-CALL EXPANDABLE SHEET + 4-BTN DOCK =====
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                AnimatedVisibility(
+                                    visible = showExpandSheet,
+                                    enter = fadeIn(tween(180)) + slideInVertically(spring(dampingRatio = 0.72f)) { it / 3 },
+                                    exit = fadeOut(tween(150)) + slideOutVertically { it / 3 }
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(bottom = 14.dp)
+                                            .liquidGlassCallSurface(
+                                                backdrop = callBgBackdrop,
+                                                shape = RoundedCornerShape(32.dp),
+                                                surfaceColor = Color(0x52121826),
+                                                blurRadius = 14.dp,
+                                                lensHeight = 15.dp,
+                                                lensAmount = 22.dp
+                                            )
+                                            .padding(horizontal = 18.dp, vertical = 14.dp)
+                                    ) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            // Sheet Handle
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(38.dp)
+                                                    .height(4.dp)
+                                                    .clip(Capsule())
+                                                    .background(Color(0x66FFFFFF))
+                                            )
+                                            Spacer(Modifier.height(16.dp))
+
+                                            AnimatedContent(
+                                                targetState = showKeypadInSheet,
+                                                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(130)) },
+                                                label = "sheetPanelSwitch"
+                                            ) { isKeypad ->
+                                                if (!isKeypad) {
+                                                    // Panel A: 3x2 Controls Grid (Record / Bluetooth / Add Call / Video / Hold / Keypad)
+                                                    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                                                        Row(modifier = Modifier.fillMaxWidth()) {
+                                                            OriginalDockSheetButton(
+                                                                iconRes = R.drawable.ic_record,
+                                                                label = if (model.isRecording) "Stop" else "Record",
+                                                                active = model.isRecording,
+                                                                activeBg = Color(0xFFFF453A),
+                                                                enabled = mode == CallScreenMode.ACTIVE,
+                                                                onClick = onToggleRecord,
+                                                                modifier = Modifier.weight(1f)
+                                                            )
+                                                            OriginalDockSheetButton(
+                                                                iconRes = R.drawable.ic_bluetooth,
+                                                                label = "Bluetooth",
+                                                                active = model.bluetoothOn,
+                                                                activeBg = Color.White,
+                                                                enabled = model.bluetoothAvailable || model.bluetoothOn,
+                                                                onClick = onToggleBluetooth,
+                                                                modifier = Modifier.weight(1f)
+                                                            )
+                                                            OriginalDockSheetButton(
+                                                                iconRes = R.drawable.ic_add_call,
+                                                                label = "Add Call",
+                                                                active = false,
+                                                                enabled = mode == CallScreenMode.ACTIVE,
+                                                                onClick = onAddCall,
+                                                                modifier = Modifier.weight(1f)
+                                                            )
+                                                        }
+                                                        Row(modifier = Modifier.fillMaxWidth()) {
+                                                            OriginalDockSheetButton(
+                                                                iconRes = R.drawable.ic_video,
+                                                                label = "Video",
+                                                                active = isVideoMode,
+                                                                activeBg = Color(0xFFAF52DE),
+                                                                enabled = true,
+                                                                onClick = { isVideoMode = !isVideoMode },
+                                                                modifier = Modifier.weight(1f)
+                                                            )
+                                                            OriginalDockSheetButton(
+                                                                iconRes = R.drawable.ic_hold,
+                                                                label = if (model.onHold) "Resume" else "Hold",
+                                                                active = model.onHold,
+                                                                activeBg = Color(0xFFFF9F0A),
+                                                                enabled = mode == CallScreenMode.ACTIVE,
+                                                                onClick = onToggleHold,
+                                                                modifier = Modifier.weight(1f)
+                                                            )
+                                                            OriginalDockSheetButton(
+                                                                iconRes = R.drawable.ic_keypad,
+                                                                label = "Keypad",
+                                                                active = false,
+                                                                enabled = true,
+                                                                onClick = { showKeypadInSheet = true },
+                                                                modifier = Modifier.weight(1f)
+                                                            )
+                                                        }
+                                                    }
+                                                } else {
+                                                    // Panel B: Live In-Sheet DTMF Keypad
+                                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                        Row(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .height(38.dp)
+                                                                .padding(horizontal = 6.dp),
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
+                                                            Text(
+                                                                text = "‹ Back",
+                                                                color = Color(0xCCFFFFFF),
+                                                                fontSize = 14.sp,
+                                                                fontWeight = FontWeight.Medium,
+                                                                modifier = Modifier.clickable { showKeypadInSheet = false }
+                                                            )
+                                                            Text(
+                                                                text = dtmfBuffer,
+                                                                color = Color.White,
+                                                                fontSize = 22.sp,
+                                                                fontWeight = FontWeight.Medium,
+                                                                textAlign = TextAlign.Center,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.StartEllipsis,
+                                                                modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
+                                                            )
+                                                            Icon(
+                                                                painter = painterResource(R.drawable.ic_backspace),
+                                                                contentDescription = "Backspace",
+                                                                tint = Color.White,
+                                                                modifier = Modifier
+                                                                    .size(30.dp)
+                                                                    .clickable { if (dtmfBuffer.isNotEmpty()) dtmfBuffer = dtmfBuffer.dropLast(1) }
+                                                                    .padding(5.dp)
+                                                            )
+                                                        }
+                                                        Spacer(Modifier.height(10.dp))
+                                                        listOf(
+                                                            listOf("1", "2", "3"),
+                                                            listOf("4", "5", "6"),
+                                                            listOf("7", "8", "9"),
+                                                            listOf("*", "0", "#")
+                                                        ).forEach { row ->
+                                                            Row(
+                                                                modifier = Modifier
+                                                                    .fillMaxWidth()
+                                                                    .padding(vertical = 5.dp),
+                                                                horizontalArrangement = Arrangement.SpaceEvenly
+                                                            ) {
+                                                                row.forEach { d ->
+                                                                    Box(
+                                                                        modifier = Modifier
+                                                                            .size(56.dp)
+                                                                            .clip(CircleShape)
+                                                                            .background(Color(0x28FFFFFF))
+                                                                            .border(0.75.dp, Color(0x3DFFFFFF), CircleShape)
+                                                                            .clickable {
+                                                                                dtmfBuffer += d
+                                                                                onDtmfDigit(d.first())
+                                                                            },
+                                                                        contentAlignment = Alignment.Center
+                                                                    ) {
+                                                                        Text(d, fontSize = 22.sp, color = Color.White, fontWeight = FontWeight.Medium)
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Floating Bottom Glass Capsule Dock (84dp, EXACT 4 Controls: Speaker, Mute, More ↑, End Call)
+                                val dockTint = when {
+                                    isVideoMode -> Color(0x3DAF52DE)
+                                    model.speakerOn -> Color(0x380A84FF)
+                                    else -> Color.Unspecified
+                                }
+                                val moreRot by animateFloatAsState(
+                                    targetValue = if (showExpandSheet) 180f else 0f,
+                                    animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
+                                    label = "moreChevronRot"
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(84.dp)
+                                        .liquidGlassCallSurface(
+                                            backdrop = callBgBackdrop,
+                                            shape = Capsule(),
+                                            tintColor = dockTint,
+                                            surfaceColor = Color(0x4D111827),
+                                            blurRadius = 14.dp,
+                                            lensHeight = 16.dp,
+                                            lensAmount = 24.dp,
+                                            shadowRadius = 20.dp
+                                        )
+                                        .padding(horizontal = 12.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceEvenly
+                                    ) {
+                                        OriginalDockCircleButton(
+                                            iconRes = R.drawable.ic_speaker,
+                                            contentDescription = "Speaker",
+                                            active = model.speakerOn,
+                                            onClick = onToggleSpeaker
+                                        )
+                                        OriginalDockCircleButton(
+                                            iconRes = R.drawable.ic_mic_off,
+                                            contentDescription = "Mute",
+                                            active = model.mutedOn,
+                                            onClick = onToggleMute
+                                        )
+                                        OriginalDockCircleButton(
+                                            iconRes = R.drawable.ic_more_up,
+                                            contentDescription = "More controls",
+                                            active = showExpandSheet,
+                                            iconRotation = moreRot,
+                                            onClick = {
+                                                showExpandSheet = !showExpandSheet
+                                                if (!showExpandSheet) showKeypadInSheet = false
+                                            }
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(58.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    Brush.linearGradient(listOf(Color(0xFFFF5449), Color(0xFFD9261C)))
+                                                )
+                                                .clickable(onClick = onDeclineOrEnd)
+                                                .semantics { contentDescription = "End call" },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                painter = painterResource(R.drawable.ic_call_decline),
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(26.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ColorOS 17 lower-border sweep accent tracking expanding bottom edge
+            if (isMorphing && bottomP < 0.99f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .graphicsLayer {
+                            translationY = (curB - with(density) { 3.dp.toPx() }).coerceIn(0f, fullH)
+                            alpha = ((1f - bottomP) * 0.85f).coerceIn(0f, 0.85f)
+                        }
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(Color.Transparent, Color(0xFF4C9AFF), Color(0xFF93C5FD), Color(0xFF4C9AFF), Color.Transparent)
+                            )
+                        )
+                )
+            }
+
+            GlassToastHost(
+                message = model.toastMessage,
+                backdrop = callBgBackdrop,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(bottom = 128.dp)
             )
         }
     }
 }
 
 @Composable
-private fun CallWallpaperBackdrop(
+private fun CallPosterBackdrop(
     posterUri: String?,
     isVideo: Boolean,
     brightnessPct: Int,
+    morphProgress: Float,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    val scale = (brightnessPct / 100f).coerceIn(0.4f, 1.8f)
+    // Original ambient Ken Burns contact poster animation (7.5s smooth zoom & pan)
+    val inf = rememberInfiniteTransition(label = "posterKenBurns")
+    val kbT by inf.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(7500, easing = EaseInOutSine), RepeatMode.Reverse),
+        label = "kbT"
+    )
+    val morphScale = 1.035f - 0.035f * morphProgress.coerceIn(0f, 1f)
+    val kbScale = (1.02f + 0.09f * kbT) * morphScale
+    val kbShiftY = -18f + 36f * kbT
+
+    val bScale = (brightnessPct / 100f).coerceIn(0.4f, 1.8f)
     val lift = if (brightnessPct > 100) (brightnessPct - 100) * 0.65f else 0f
     val colorFilter = remember(brightnessPct) {
         ColorFilter.colorMatrix(
             ColorMatrix(
                 floatArrayOf(
-                    scale, 0f, 0f, 0f, lift,
-                    0f, scale, 0f, 0f, lift,
-                    0f, 0f, scale, 0f, lift,
+                    bScale, 0f, 0f, 0f, lift,
+                    0f, bScale, 0f, 0f, lift,
+                    0f, 0f, bScale, 0f, lift,
                     0f, 0f, 0f, 1f, 0f
                 )
             )
         )
     }
-    val scrimAlpha = when {
-        brightnessPct >= 150 -> 0.22f
-        brightnessPct > 100 -> 0.50f - ((brightnessPct - 100) / 50f) * 0.28f
-        else -> 0.50f + ((100 - brightnessPct) / 60f) * 0.30f
-    }.coerceIn(0.18f, 0.85f)
 
-    val inf = rememberInfiniteTransition(label = "callAurora")
-    val drift by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(12000, easing = EaseInOutSine), RepeatMode.Reverse),
-        label = "callDrift"
-    )
-
-    Box(modifier = modifier) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawRect(
-                Brush.verticalGradient(
-                    listOf(Color(0xFF142138), Color(0xFF0E1626), Color(0xFF080C16))
-                )
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    listOf(Color(0x703B82F6), Color.Transparent),
-                    center = Offset(size.width * (0.20f + 0.16f * drift), size.height * 0.22f),
-                    radius = size.maxDimension * 0.58f
-                ),
-                center = Offset(size.width * (0.20f + 0.16f * drift), size.height * 0.22f),
-                radius = size.maxDimension * 0.58f
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    listOf(Color(0x5506B6D4), Color.Transparent),
-                    center = Offset(size.width * (0.82f - 0.18f * drift), size.height * 0.78f),
-                    radius = size.maxDimension * 0.52f
-                ),
-                center = Offset(size.width * (0.82f - 0.18f * drift), size.height * 0.78f),
-                radius = size.maxDimension * 0.52f
-            )
-        }
+    Box(modifier = modifier.background(Color(0xFF0A0D13))) {
+        val mediaModifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                scaleX = kbScale
+                scaleY = kbScale
+                translationY = kbShiftY
+            }
 
         if (!posterUri.isNullOrBlank()) {
             if (isVideo) {
@@ -766,7 +928,7 @@ private fun CallWallpaperBackdrop(
                     }
                 }
                 AndroidView(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = mediaModifier,
                     factory = { ctx ->
                         VideoView(ctx).apply {
                             setOnPreparedListener { mp -> mp.isLooping = true; mp.setVolume(0f, 0f); start() }
@@ -787,28 +949,42 @@ private fun CallWallpaperBackdrop(
                 LaunchedEffect(posterUri) {
                     bitmap = ImageLoader.loadDownsampled(context, posterUri, 1280)
                 }
-                bitmap?.let { bmp ->
+                val bmp = bitmap
+                if (bmp != null && !bmp.isRecycled) {
                     Image(
                         bitmap = bmp.asImageBitmap(),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         colorFilter = colorFilter,
-                        modifier = Modifier.fillMaxSize()
+                        modifier = mediaModifier
+                    )
+                } else {
+                    Image(
+                        painter = painterResource(R.drawable.caller_poster),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        colorFilter = colorFilter,
+                        modifier = mediaModifier
                     )
                 }
             }
+        } else {
+            Image(
+                painter = painterResource(R.drawable.caller_poster),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                colorFilter = colorFilter,
+                modifier = mediaModifier
+            )
         }
 
+        // Exact original bg_poster_scrim.xml gradient (#94000000 -> #08000000 -> #AD000000)
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        listOf(
-                            Color.Black.copy(alpha = scrimAlpha * 0.85f),
-                            Color.Black.copy(alpha = scrimAlpha),
-                            Color.Black.copy(alpha = (scrimAlpha + 0.14f).coerceAtMost(0.90f))
-                        )
+                        listOf(Color(0x94000000), Color(0x08000000), Color(0xAD000000))
                     )
                 )
         )
@@ -816,7 +992,7 @@ private fun CallWallpaperBackdrop(
 }
 
 @Composable
-private fun CallStatusGlassPill(
+private fun OriginalStatusGlassPill(
     mode: CallScreenMode,
     elapsedSeconds: Long,
     isMuted: Boolean,
@@ -825,176 +1001,228 @@ private fun CallStatusGlassPill(
     backdrop: Backdrop
 ) {
     val label = when {
-        mode == CallScreenMode.INCOMING -> "Incoming Call"
+        mode == CallScreenMode.INCOMING -> "Incoming Call • HD"
         mode == CallScreenMode.OUTGOING -> "Calling…"
         isOnHold -> "On Hold"
-        isRecording -> "REC · ${DialerFormatter.formatDuration(elapsedSeconds)}"
-        isMuted -> "Muted · ${DialerFormatter.formatDuration(elapsedSeconds)}"
+        isRecording -> "REC • ${DialerFormatter.formatDuration(elapsedSeconds)}"
+        isMuted -> "Muted • ${DialerFormatter.formatDuration(elapsedSeconds)}"
         else -> DialerFormatter.formatDuration(elapsedSeconds)
     }
-    val dotColor = when {
-        isOnHold -> Color(0xFFF59E0B)
-        isRecording || isMuted -> Color(0xFFFF5A5F)
-        mode == CallScreenMode.ACTIVE -> Color(0xFF34C759)
-        else -> Color(0xFF4C9AFF)
+    val tintColor = when {
+        isOnHold -> Color(0x5CFF9F0A)
+        isMuted || isRecording -> Color(0x57FF453A)
+        mode == CallScreenMode.ACTIVE -> Color(0x3D30D158)
+        else -> Color.Unspecified
     }
-    val pulseTransition = rememberInfiniteTransition(label = "callPulse")
-    val dotAlpha by pulseTransition.animateFloat(
-        initialValue = 0.45f,
+    val pulse = rememberInfiniteTransition(label = "statusPulse")
+    val dotAlpha by pulse.animateFloat(
+        initialValue = 0.25f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(720, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "dotAlpha"
+        animationSpec = infiniteRepeatable(tween(750), RepeatMode.Reverse),
+        label = "statusDotAlpha"
     )
 
     Row(
         modifier = Modifier
+            .height(34.dp)
             .liquidGlassCallSurface(
                 backdrop = backdrop,
                 shape = Capsule(),
-                tintColor = dotColor.copy(alpha = 0.18f),
-                surfaceColor = Color(0x52121928),
-                blurRadius = 10.dp,
-                lensHeight = 10.dp,
-                lensAmount = 16.dp,
-                shadowRadius = 10.dp
+                tintColor = tintColor,
+                surfaceColor = Color(0x280D131F),
+                blurRadius = 8.dp,
+                lensHeight = 9.dp,
+                lensAmount = 14.dp,
+                shadowRadius = 8.dp
             )
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(8.dp)
-                .alpha(if (mode == CallScreenMode.ACTIVE && !isOnHold && !isRecording) 1f else dotAlpha)
-                .clip(CircleShape)
-                .background(dotColor)
-        )
-        Spacer(Modifier.width(8.dp))
+        if (mode == CallScreenMode.ACTIVE) {
+            val paused = isMuted || isOnHold
+            Row(
+                modifier = Modifier
+                    .padding(end = 8.dp)
+                    .height(14.dp)
+                    .alpha(if (paused) 0.28f else 1f),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                listOf(6f, 12f, 8f, 10f).forEachIndexed { idx, peak ->
+                    val h by pulse.animateFloat(
+                        initialValue = 4f,
+                        targetValue = peak,
+                        animationSpec = infiniteRepeatable(tween(420 + idx * 110), RepeatMode.Reverse),
+                        label = "wb_$idx"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .width(2.5.dp)
+                            .height((if (paused) peak * 0.6f else h).dp)
+                            .clip(Capsule())
+                            .background(Color.White)
+                    )
+                }
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .padding(end = 8.dp)
+                    .size(7.dp)
+                    .alpha(dotAlpha)
+                    .clip(CircleShape)
+                    .background(Color(0xFF30D158))
+            )
+        }
         Text(
             text = label,
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp),
-            color = Color.White
+            color = Color(0xF2FFFFFF),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            letterSpacing = 0.4.sp
         )
     }
 }
 
 @Composable
-private fun CallMiniGlassButton(
+private fun OriginalIncomingPill(
     iconRes: Int,
     label: String,
     active: Boolean,
-    activeColor: Color = Color(0xFF4C9AFF),
+    activeTint: Color = Color(0xFF0A84FF),
     backdrop: Backdrop,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
     val highlight = remember(scope) { InteractiveHighlight(scope) }
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.90f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.6f),
-        label = "miniCallBtnScale"
+        targetValue = if (pressed) 1.05f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+        label = "incomingPillScale"
     )
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(
-            modifier = Modifier
-                .size(58.dp)
-                .graphicsLayer {
-                    scaleX = scale + 0.05f * highlight.pressProgress
-                    scaleY = scale + 0.05f * highlight.pressProgress
-                }
-                .liquidGlassCallSurface(
-                    backdrop = backdrop,
-                    shape = Capsule(),
-                    tintColor = if (active) activeColor.copy(alpha = 0.45f) else Color.Unspecified,
-                    surfaceColor = Color(0x45121A2B),
-                    blurRadius = 10.dp,
-                    lensHeight = 14.dp,
-                    lensAmount = 20.dp,
-                    shadowRadius = 10.dp
-                )
-                .then(highlight.modifier)
-                .then(highlight.gestureModifier)
-                .clickable(
-                    interactionSource = interaction,
-                    indication = null,
-                    onClick = onClick
-                )
-                .semantics { contentDescription = label },
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                painter = painterResource(iconRes),
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(22.dp)
+    Row(
+        modifier = modifier
+            .height(44.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .liquidGlassCallSurface(
+                backdrop = backdrop,
+                shape = Capsule(),
+                tintColor = if (active) activeTint.copy(alpha = 0.48f) else Color.Unspecified,
+                surfaceColor = Color(0x280E1522),
+                blurRadius = 8.dp,
+                lensHeight = 10.dp,
+                lensAmount = 16.dp,
+                shadowRadius = 8.dp
             )
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium, color = Color(0xE6FFFFFF))
+            .then(highlight.modifier)
+            .then(highlight.gestureModifier)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick
+            ),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(16.dp)
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = label,
+            color = Color.White,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1
+        )
     }
 }
 
 @Composable
-private fun CallDockButton(
+private fun OriginalDockCircleButton(
     iconRes: Int,
-    label: String,
+    contentDescription: String,
     active: Boolean,
-    enabled: Boolean,
-    activeColor: Color = Color.White,
+    iconRotation: Float = 0f,
     onClick: () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) 0.88f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.6f),
-        label = "dockBtnScale"
+        targetValue = if (pressed) 0.90f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium),
+        label = "dockCircleScale"
     )
-    val bg = when {
-        active && activeColor == Color.White -> Color.White
-        active -> activeColor
-        else -> Color(0x28FFFFFF)
+    Box(
+        modifier = Modifier
+            .size(58.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(CircleShape)
+            .background(if (active) Color.White else Color(0x24FFFFFF))
+            .then(if (!active) Modifier.border(0.75.dp, Color(0x38FFFFFF), CircleShape) else Modifier)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick
+            )
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = null,
+            tint = if (active) Color(0xFF0E1626) else Color.White,
+            modifier = Modifier.size(24.dp).rotate(iconRotation)
+        )
     }
-    val fg = if (active && activeColor == Color.White) Color(0xFF0E1626) else Color.White
+}
 
+@Composable
+private fun OriginalDockSheetButton(
+    iconRes: Int,
+    label: String,
+    active: Boolean,
+    activeBg: Color = Color.White,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val bg = if (active) activeBg else Color(0x24FFFFFF)
+    val fg = if (active && activeBg == Color.White) Color(0xFF0E1626) else Color.White
     Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.alpha(if (enabled) 1f else 0.36f)
+        modifier = modifier.alpha(if (enabled) 1f else 0.36f),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
             modifier = Modifier
-                .size(56.dp)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
+                .size(58.dp)
                 .clip(CircleShape)
                 .background(bg)
-                .border(0.8.dp, Color(0x47FFFFFF), CircleShape)
-                .clickable(
-                    enabled = enabled,
-                    interactionSource = interaction,
-                    indication = null,
-                    onClick = onClick
-                )
-                .semantics { contentDescription = label },
+                .then(if (!active) Modifier.border(0.75.dp, Color(0x38FFFFFF), CircleShape) else Modifier)
+                .clickable(enabled = enabled, onClick = onClick),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 painter = painterResource(iconRes),
-                contentDescription = null,
+                contentDescription = label,
                 tint = fg,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(24.dp)
             )
         }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = Color(0xE6FFFFFF),
-            maxLines = 1
-        )
+        Spacer(Modifier.height(7.dp))
+        Text(label, color = Color(0xE6FFFFFF), fontSize = 12.sp, maxLines = 1)
     }
 }
 
@@ -1003,7 +1231,7 @@ fun SlideToAnswerTrack(
     backdrop: Backdrop,
     onAnswered: () -> Unit,
     modifier: Modifier = Modifier,
-    promptLabel: String = "Slide to answer"
+    promptLabel: String = "Slide to answer ››"
 ) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -1012,29 +1240,29 @@ fun SlideToAnswerTrack(
 
     val shimmerInf = rememberInfiniteTransition(label = "slideShimmer")
     val shimmerAlpha by shimmerInf.animateFloat(
-        initialValue = 0.55f,
-        targetValue = 0.98f,
-        animationSpec = infiniteRepeatable(tween(1100, easing = EaseInOutSine), RepeatMode.Reverse),
+        initialValue = 0.45f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(tween(1200), RepeatMode.Reverse),
         label = "shimmerA"
     )
 
     BoxWithConstraints(
         modifier = modifier
-            .height(64.dp)
+            .height(78.dp)
             .liquidGlassCallSurface(
                 backdrop = backdrop,
                 shape = Capsule(),
-                tintColor = Color(0x3D28B450),
-                surfaceColor = Color(0x52121A26),
-                blurRadius = 12.dp,
-                lensHeight = 14.dp,
+                tintColor = Color(0x2E30D158),
+                surfaceColor = Color(0x2B0E1814),
+                blurRadius = 10.dp,
+                lensHeight = 15.dp,
                 lensAmount = 22.dp,
                 shadowRadius = 14.dp
             )
-            .padding(5.dp),
+            .padding(7.dp),
         contentAlignment = Alignment.CenterStart
     ) {
-        val thumbPx = with(density) { 54.dp.toPx() }
+        val thumbPx = with(density) { 64.dp.toPx() }
         val maxPx = (constraints.maxWidth.toFloat() - thumbPx).coerceAtLeast(1f)
         val animatedDrag by animateFloatAsState(
             targetValue = dragPx,
@@ -1045,18 +1273,23 @@ fun SlideToAnswerTrack(
 
         Text(
             text = promptLabel,
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
-            color = Color.White.copy(alpha = (shimmerAlpha * (1f - progress * 1.4f)).coerceIn(0f, 0.98f)),
-            modifier = Modifier.align(Alignment.Center).padding(start = 26.dp)
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Medium,
+            letterSpacing = 0.4.sp,
+            color = Color.White.copy(alpha = (shimmerAlpha * (1f - progress * 1.4f)).coerceIn(0f, 0.96f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 52.dp),
+            textAlign = TextAlign.Center
         )
 
         Box(
             modifier = Modifier
                 .offset { IntOffset(animatedDrag.roundToInt(), 0) }
-                .size(54.dp)
+                .size(64.dp)
                 .clip(CircleShape)
-                .background(Color(0xFF28B450))
-                .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+                .background(Brush.linearGradient(listOf(Color(0xFF38E56B), Color(0xFF1FA849))))
+                .border(1.5.dp, Color(0x80FFFFFF), CircleShape)
                 .pointerInput(maxPx) {
                     detectHorizontalDragGestures(
                         onDragEnd = {
@@ -1088,7 +1321,7 @@ fun SlideToAnswerTrack(
                 painter = painterResource(R.drawable.ic_call_accept),
                 contentDescription = null,
                 tint = Color.White,
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier.size(27.dp)
             )
         }
     }

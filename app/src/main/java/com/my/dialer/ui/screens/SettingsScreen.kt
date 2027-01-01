@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.HorizontalDivider
@@ -32,16 +31,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.Backdrop
 import com.my.dialer.R
 import com.my.dialer.data.ThemeMode
+import com.my.dialer.ui.components.GlassAvatar
 import com.my.dialer.ui.components.GlassDialogFrame
-import com.my.dialer.ui.components.GlassRowCard
 import com.my.dialer.ui.components.PillActionButton
 import com.my.dialer.ui.components.ScreenHeader
 import com.my.dialer.ui.components.liquid.LiquidSlider
@@ -59,6 +60,7 @@ fun SettingsScreen(
     onOpenNotificationSettings: () -> Unit,
     onTestFloatingPopup: () -> Unit,
     onTestHeadsUpBanner: () -> Unit,
+    onPreviewCallScreen: () -> Unit,
     onPickCallBg: () -> Unit,
     onPickAppBg: () -> Unit,
     onPickPopupBg: () -> Unit,
@@ -105,206 +107,237 @@ fun SettingsScreen(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 108.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 112.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // Authentic iOS Profile Card at top of Settings
             item {
-                SettingsSectionLabel("General")
-                GlassRowCard(shape = RoundedCornerShape(24.dp)) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        SettingsRow(
-                            iconRes = R.drawable.ic_person,
-                            title = "My Profile",
-                            subtitle = state.profileName,
-                            onClick = { showProfileDialog = true }
+                val shape = RoundedCornerShape(24.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(shape)
+                        .background(palette.surfaceGlass)
+                        .border(0.85.dp, palette.cardBorderBrush, shape)
+                        .clickable { showProfileDialog = true }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    GlassAvatar(
+                        photoUri = null,
+                        initial = state.profileName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "M",
+                        size = 56.dp,
+                        fontSizeSp = 22f
+                    )
+                    Spacer(Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = state.profileName,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = palette.textPrimary
                         )
-                        SettingsDivider()
-                        SettingsRow(
-                            iconRes = R.drawable.ic_phone,
-                            title = "Default Phone App",
-                            subtitle = if (state.isDefaultDialer) "Active default dialer" else "Tap to set as default",
-                            accentIcon = state.isDefaultDialer,
-                            onClick = onRequestDefaultDialer
-                        )
-                        SettingsDivider()
-                        SettingsRow(
-                            iconRes = R.drawable.ic_sun,
-                            title = "Appearance",
-                            subtitle = "${state.themeMode.label} theme",
-                            onClick = { showAppearanceDialog = true }
+                        Text(
+                            text = if (state.isDefaultDialer) "Default Phone App • Active" else "Tap to edit profile & caller ID",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.textSecondary
                         )
                     }
+                    Icon(
+                        painter = painterResource(R.drawable.ic_chevron_right),
+                        contentDescription = null,
+                        tint = palette.textTertiary,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
 
             item {
-                SettingsSectionLabel("Popups, Banners & Alerts")
-                GlassRowCard(shape = RoundedCornerShape(24.dp)) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        SettingsRow(
-                            iconRes = R.drawable.ic_bell,
-                            title = "Notifications Permission",
-                            subtitle = if (state.canPostNotifications) "Allowed · Heads-up banners enabled" else "Tap to allow call banners",
-                            accentIcon = state.canPostNotifications,
-                            onClick = onOpenNotificationSettings
-                        )
-                        SettingsDivider()
-                        SettingsRow(
-                            iconRes = R.drawable.ic_settings,
-                            title = "Floating Incoming Call Popup",
-                            subtitle = if (state.canDrawOverlays) "Overlay permission granted" else "Tap to allow display over apps",
-                            accentIcon = state.canDrawOverlays,
-                            onClick = onOpenOverlayPermission
-                        )
-                        SettingsDivider()
-                        SettingsRow(
-                            iconRes = R.drawable.ic_info,
-                            title = "Full-Screen Call Alerts",
-                            subtitle = if (state.canUseFullScreenIntent) "Enabled on lock screen" else "Tap to enable full-screen alerts",
-                            accentIcon = state.canUseFullScreenIntent,
-                            onClick = onOpenFullScreenIntentSettings
-                        )
-                        SettingsDivider()
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            PillActionButton(
-                                label = "Test Popup",
-                                iconRes = R.drawable.ic_call_incoming,
-                                filled = true,
-                                onClick = onTestFloatingPopup,
-                                modifier = Modifier.weight(1f)
-                            )
-                            PillActionButton(
-                                label = "Test Banner",
-                                iconRes = R.drawable.ic_bell,
-                                filled = false,
-                                onClick = onTestHeadsUpBanner,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                }
-            }
-
-            item {
-                SettingsSectionLabel("Personalization")
-                GlassRowCard(shape = RoundedCornerShape(24.dp)) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        SettingsRow(
-                            iconRes = R.drawable.ic_video,
-                            title = "Wallpapers & Video Background",
-                            subtitle = "Call UI, app backdrop, and popup image",
-                            onClick = { showWallpapersDialog = true }
-                        )
-                        SettingsDivider()
-                        SettingsRow(
-                            iconRes = R.drawable.ic_sun,
-                            title = "Call Wallpaper Brightness",
-                            subtitle = "${state.callBgBrightness}%",
-                            onClick = { showBrightnessDialog = true }
-                        )
-                        SettingsDivider()
-                        SettingsRow(
-                            iconRes = R.drawable.ic_volume,
-                            title = "Custom Ringtone",
-                            subtitle = state.customRingtoneName,
-                            onClick = { showRingtoneDialog = true }
-                        )
-                    }
-                }
-            }
-
-            item {
-                SettingsSectionLabel("Calling & Audio")
-                GlassRowCard(shape = RoundedCornerShape(24.dp)) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        SettingsToggleRow(
-                            iconRes = R.drawable.ic_volume,
-                            title = "Dialpad Tones",
-                            subtitle = "Play DTMF tone on key press",
-                            checked = state.soundEnabled,
-                            backdrop = backdrop,
-                            onCheckedChange = onSetSoundEnabled
-                        )
-                        SettingsDivider()
-                        SettingsToggleRow(
-                            iconRes = R.drawable.ic_settings,
-                            title = "Keypad Vibration",
-                            subtitle = "Subtle haptic feedback on tap",
-                            checked = state.vibrationEnabled,
-                            backdrop = backdrop,
-                            onCheckedChange = onSetVibrationEnabled
-                        )
-                        SettingsDivider()
-                        SettingsToggleRow(
-                            iconRes = R.drawable.ic_bell,
-                            title = "Vibrate on Connect",
-                            subtitle = "Pulse once when a call is answered",
-                            checked = state.vibrateOnConnectEnabled,
-                            backdrop = backdrop,
-                            onCheckedChange = onSetVibrateOnConnect
-                        )
-                        SettingsDivider()
-                        SettingsToggleRow(
-                            iconRes = R.drawable.ic_call_outgoing,
-                            title = "Swipe Cards to Call",
-                            subtitle = "Swipe right on contacts and recents",
-                            checked = state.swipeCardsEnabled,
-                            backdrop = backdrop,
-                            onCheckedChange = onSetSwipeCardsEnabled
-                        )
-                        SettingsDivider()
-                        SettingsToggleRow(
-                            iconRes = R.drawable.ic_shield,
-                            title = "Confirm Outgoing Calls",
-                            subtitle = "Slide to confirm before dialing",
-                            checked = state.swipeConfirmCallEnabled,
-                            backdrop = backdrop,
-                            onCheckedChange = onSetSwipeConfirmEnabled
-                        )
-                    }
-                }
-            }
-
-            item {
-                SettingsSectionLabel("Call Handling")
-                GlassRowCard(shape = RoundedCornerShape(24.dp)) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        SettingsRow(
-                            iconRes = R.drawable.ic_keypad,
-                            title = "Speed Dial (2–9)",
-                            subtitle = "Long-press keypad digits to call",
-                            onClick = { showSpeedDialDialog = true }
-                        )
-                        SettingsDivider()
-                        SettingsRow(
-                            iconRes = R.drawable.ic_message,
-                            title = "Quick Responses",
-                            subtitle = "${state.quickReplies.size} custom replies",
-                            onClick = { showQuickRepliesDialog = true }
-                        )
-                        SettingsDivider()
-                        SettingsRow(
-                            iconRes = R.drawable.ic_block,
-                            title = "Blocked Numbers",
-                            subtitle = "${state.blockedNumbers.size} blocked",
-                            onClick = { showBlockedDialog = true }
-                        )
-                    }
-                }
-            }
-
-            item {
-                SettingsSectionLabel("About")
-                GlassRowCard(shape = RoundedCornerShape(24.dp)) {
-                    SettingsRow(
+                IosSettingsGroup(title = "Popups, Banners & Preview") {
+                    IosSettingsRow(
+                        iconRes = R.drawable.ic_bell,
+                        badgeColor = Color(0xFFFF3B30),
+                        title = "Notifications",
+                        value = if (state.canPostNotifications) "On" else "Allow",
+                        onClick = onOpenNotificationSettings
+                    )
+                    IosDivider()
+                    IosSettingsRow(
+                        iconRes = R.drawable.ic_settings,
+                        badgeColor = Color(0xFF007AFF),
+                        title = "Floating Popup Overlay",
+                        value = if (state.canDrawOverlays) "On" else "Allow",
+                        onClick = onOpenOverlayPermission
+                    )
+                    IosDivider()
+                    IosSettingsRow(
                         iconRes = R.drawable.ic_info,
+                        badgeColor = Color(0xFFFF9500),
+                        title = "Full-Screen Alerts",
+                        value = if (state.canUseFullScreenIntent) "On" else "Allow",
+                        onClick = onOpenFullScreenIntentSettings
+                    )
+                    IosDivider()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        PillActionButton(
+                            label = "Popup",
+                            iconRes = R.drawable.ic_call_incoming,
+                            filled = true,
+                            onClick = onTestFloatingPopup,
+                            modifier = Modifier.weight(1f)
+                        )
+                        PillActionButton(
+                            label = "Banner",
+                            iconRes = R.drawable.ic_bell,
+                            onClick = onTestHeadsUpBanner,
+                            modifier = Modifier.weight(1f)
+                        )
+                        PillActionButton(
+                            label = "Call UI",
+                            iconRes = R.drawable.ic_phone,
+                            onClick = onPreviewCallScreen,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
+            item {
+                IosSettingsGroup(title = "General") {
+                    IosSettingsRow(
+                        iconRes = R.drawable.ic_phone,
+                        badgeColor = Color(0xFF34C759),
+                        title = "Default Phone App",
+                        value = if (state.isDefaultDialer) "Active" else "Set",
+                        onClick = onRequestDefaultDialer
+                    )
+                    IosDivider()
+                    IosSettingsRow(
+                        iconRes = R.drawable.ic_sun,
+                        badgeColor = Color(0xFF5856D6),
+                        title = "Appearance",
+                        value = state.themeMode.label,
+                        onClick = { showAppearanceDialog = true }
+                    )
+                }
+            }
+
+            item {
+                IosSettingsGroup(title = "Personalization") {
+                    IosSettingsRow(
+                        iconRes = R.drawable.ic_video,
+                        badgeColor = Color(0xFFAF52DE),
+                        title = "Wallpapers & Video",
+                        value = "Customize",
+                        onClick = { showWallpapersDialog = true }
+                    )
+                    IosDivider()
+                    IosSettingsRow(
+                        iconRes = R.drawable.ic_sun,
+                        badgeColor = Color(0xFFFF9500),
+                        title = "Call Poster Brightness",
+                        value = "${state.callBgBrightness}%",
+                        onClick = { showBrightnessDialog = true }
+                    )
+                    IosDivider()
+                    IosSettingsRow(
+                        iconRes = R.drawable.ic_volume,
+                        badgeColor = Color(0xFFFF2D55),
+                        title = "Ringtone",
+                        value = state.customRingtoneName.take(16),
+                        onClick = { showRingtoneDialog = true }
+                    )
+                }
+            }
+
+            item {
+                IosSettingsGroup(title = "Sounds & Haptics") {
+                    IosSettingsToggleRow(
+                        iconRes = R.drawable.ic_volume,
+                        badgeColor = Color(0xFF007AFF),
+                        title = "Dialpad Tones",
+                        checked = state.soundEnabled,
+                        backdrop = backdrop,
+                        onCheckedChange = onSetSoundEnabled
+                    )
+                    IosDivider()
+                    IosSettingsToggleRow(
+                        iconRes = R.drawable.ic_settings,
+                        badgeColor = Color(0xFF34C759),
+                        title = "Keypad Vibration",
+                        checked = state.vibrationEnabled,
+                        backdrop = backdrop,
+                        onCheckedChange = onSetVibrationEnabled
+                    )
+                    IosDivider()
+                    IosSettingsToggleRow(
+                        iconRes = R.drawable.ic_bell,
+                        badgeColor = Color(0xFFFF9500),
+                        title = "Vibrate on Connect",
+                        checked = state.vibrateOnConnectEnabled,
+                        backdrop = backdrop,
+                        onCheckedChange = onSetVibrateOnConnect
+                    )
+                    IosDivider()
+                    IosSettingsToggleRow(
+                        iconRes = R.drawable.ic_call_outgoing,
+                        badgeColor = Color(0xFF32ADE6),
+                        title = "Swipe Cards to Call",
+                        checked = state.swipeCardsEnabled,
+                        backdrop = backdrop,
+                        onCheckedChange = onSetSwipeCardsEnabled
+                    )
+                    IosDivider()
+                    IosSettingsToggleRow(
+                        iconRes = R.drawable.ic_shield,
+                        badgeColor = Color(0xFF5856D6),
+                        title = "Confirm Outgoing Calls",
+                        checked = state.swipeConfirmCallEnabled,
+                        backdrop = backdrop,
+                        onCheckedChange = onSetSwipeConfirmEnabled
+                    )
+                }
+            }
+
+            item {
+                IosSettingsGroup(title = "Call Handling") {
+                    IosSettingsRow(
+                        iconRes = R.drawable.ic_keypad,
+                        badgeColor = Color(0xFF34C759),
+                        title = "Speed Dial (2–9)",
+                        value = "${state.speedDials.count { it.value.isNotBlank() }} set",
+                        onClick = { showSpeedDialDialog = true }
+                    )
+                    IosDivider()
+                    IosSettingsRow(
+                        iconRes = R.drawable.ic_message,
+                        badgeColor = Color(0xFF007AFF),
+                        title = "Quick Responses",
+                        value = "${state.quickReplies.size}",
+                        onClick = { showQuickRepliesDialog = true }
+                    )
+                    IosDivider()
+                    IosSettingsRow(
+                        iconRes = R.drawable.ic_block,
+                        badgeColor = Color(0xFFFF3B30),
+                        title = "Blocked Numbers",
+                        value = "${state.blockedNumbers.size}",
+                        onClick = { showBlockedDialog = true }
+                    )
+                }
+            }
+
+            item {
+                IosSettingsGroup(title = "About") {
+                    IosSettingsRow(
+                        iconRes = R.drawable.ic_info,
+                        badgeColor = Color(0xFF8E8E93),
                         title = "Premium Dialer",
-                        subtitle = "v2.0.0 · Compose + Kyant0 AndroidLiquidGlass",
+                        value = "v2.0.0",
                         onClick = { showAboutDialog = true }
                     )
                 }
@@ -365,7 +398,7 @@ fun SettingsScreen(
 
     if (showBrightnessDialog) {
         var sliderVal by remember { mutableFloatStateOf(state.callBgBrightness.toFloat()) }
-        GlassDialogFrame(title = "Call Wallpaper Brightness", onDismiss = { showBrightnessDialog = false }) {
+        GlassDialogFrame(title = "Call Poster Brightness", onDismiss = { showBrightnessDialog = false }) {
             Text(
                 text = "${sliderVal.toInt()}%",
                 style = MaterialTheme.typography.headlineMedium,
@@ -448,7 +481,7 @@ fun SettingsScreen(
                     (2..9).forEach { digit ->
                         val key = digit.toString()
                         val assigned = state.speedDials[key].orEmpty().ifBlank { "Not set" }
-                        DialogChoiceRow("$key  ·  $assigned") { editingDigit = key }
+                        DialogChoiceRow("$key  •  $assigned") { editingDigit = key }
                     }
                 }
             } else {
@@ -518,7 +551,7 @@ fun SettingsScreen(
     if (showAboutDialog) {
         GlassDialogFrame(title = "Premium Dialer", onDismiss = { showAboutDialog = false }) {
             Text(
-                text = "Powered by Jetpack Compose, Material 3, and Kyant0/AndroidLiquidGlass (Backdrop 2.0.2) for real lens refraction, chromatic aberration, and spring-damped jelly motion.\n\nPackage: com.my.dialer\nVersion: 2.0.0\nCalls, contacts, history, notifications, DTMF, and audio routing run directly on native Android Telecom APIs.",
+                text = "iOS-inspired Dialer powered by Jetpack Compose and Kyant0/AndroidLiquidGlass (Backdrop 2.0.2).\n\nIncoming & Active Call UI restored from NewProject20 design with full Popup ↔ Fullscreen shared morph transitions and launcher/exit animations.\n\nPackage: com.my.dialer • v2.0.0",
                 style = MaterialTheme.typography.bodyMedium,
                 color = palette.textSecondary
             )
@@ -531,32 +564,66 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsSectionLabel(text: String) {
-    val palette = LocalDialerGlass.current
-    Text(
-        text = text.uppercase(),
-        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-        color = palette.textTertiary,
-        modifier = Modifier.padding(start = 10.dp, bottom = 6.dp)
-    )
-}
-
-@Composable
-private fun SettingsDivider() {
-    val palette = LocalDialerGlass.current
-    HorizontalDivider(
-        color = palette.divider,
-        thickness = 0.6.dp,
-        modifier = Modifier.padding(start = 58.dp, end = 16.dp)
-    )
-}
-
-@Composable
-private fun SettingsRow(
-    iconRes: Int,
+private fun IosSettingsGroup(
     title: String,
-    subtitle: String,
-    accentIcon: Boolean = false,
+    content: @Composable () -> Unit
+) {
+    val palette = LocalDialerGlass.current
+    val shape = RoundedCornerShape(24.dp)
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = title.uppercase(),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.4.sp,
+            color = palette.textTertiary,
+            modifier = Modifier.padding(start = 14.dp, bottom = 6.dp)
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(palette.surfaceGlass)
+                .border(0.85.dp, palette.cardBorderBrush, shape)
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun IosDivider() {
+    HorizontalDivider(
+        color = LocalDialerGlass.current.divider,
+        thickness = 0.5.dp,
+        modifier = Modifier.padding(start = 56.dp, end = 14.dp)
+    )
+}
+
+@Composable
+private fun IosIconBadge(iconRes: Int, color: Color) {
+    Box(
+        modifier = Modifier
+            .size(29.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(color),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(17.dp)
+        )
+    }
+}
+
+@Composable
+private fun IosSettingsRow(
+    iconRes: Int,
+    badgeColor: Color,
+    title: String,
+    value: String,
     onClick: () -> Unit
 ) {
     val palette = LocalDialerGlass.current
@@ -564,54 +631,41 @@ private fun SettingsRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 13.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(34.dp)
-                .clip(CircleShape)
-                .background(if (accentIcon) palette.accentBlueSoft else palette.surfaceGlassSubtle),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                painter = painterResource(iconRes),
-                contentDescription = null,
-                tint = if (accentIcon) palette.accentBlue else palette.textPrimary,
-                modifier = Modifier.size(18.dp)
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
-                color = palette.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = palette.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        IosIconBadge(iconRes, badgeColor)
+        Spacer(Modifier.width(13.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
+            color = palette.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            color = palette.textSecondary,
+            maxLines = 1
+        )
+        Spacer(Modifier.width(4.dp))
         Icon(
             painter = painterResource(R.drawable.ic_chevron_right),
             contentDescription = null,
             tint = palette.textTertiary,
-            modifier = Modifier.size(18.dp)
+            modifier = Modifier.size(16.dp)
         )
     }
 }
 
 @Composable
-private fun SettingsToggleRow(
+private fun IosSettingsToggleRow(
     iconRes: Int,
+    badgeColor: Color,
     title: String,
-    subtitle: String,
     checked: Boolean,
     backdrop: Backdrop,
     onCheckedChange: (Boolean) -> Unit
@@ -620,7 +674,7 @@ private fun SettingsToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 11.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(
@@ -633,37 +687,15 @@ private fun SettingsToggleRow(
                 ),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(palette.surfaceGlassSubtle),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    painter = painterResource(iconRes),
-                    contentDescription = null,
-                    tint = if (checked) palette.accentBlue else palette.textSecondary,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
-                    color = palette.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = palette.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            IosIconBadge(iconRes, badgeColor)
+            Spacer(Modifier.width(13.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
+                color = palette.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
         Spacer(Modifier.width(10.dp))
         LiquidToggle(

@@ -115,6 +115,14 @@ class DialerAppActivity : ComponentActivity() {
         DialerPreferences.applySavedTheme(this)
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, R.anim.app_open_enter, 0)
+            } else {
+                @Suppress("DEPRECATION")
+                overridePendingTransition(R.anim.app_open_enter, 0)
+            }
+        }
 
         handleIncomingIntent(intent)
         requestedEssentialOnce = savedInstanceState?.getBoolean("requested_essential_once", false) ?: false
@@ -157,6 +165,7 @@ class DialerAppActivity : ComponentActivity() {
                     onOpenNotificationSettings = ::openNotificationSettings,
                     onTestFloatingPopup = ::previewFloatingPopup,
                     onTestHeadsUpBanner = ::previewHeadsUpBanner,
+                    onPreviewCallScreen = ::previewCallScreen,
                     onReturnToActiveCall = ::returnToActiveCall,
                     onInitiateCall = { name, phone, photoUri -> initiateCall(name, phone, photoUri) },
                     onConfirmCallNow = { _, phone, _ -> executeCall(phone) },
@@ -346,6 +355,34 @@ class DialerAppActivity : ComponentActivity() {
         }
         val ok = CallNotificationManager.showPreviewBanner(this, viewModel.uiState.value.profileName.ifBlank { "Liquid Glass Call" })
         viewModel.showToast(if (ok) "Heads-up banner posted (check top edge)" else "Unable to post banner notification")
+    }
+
+    override fun finish() {
+        super.finish()
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, R.anim.app_close_exit)
+            } else {
+                @Suppress("DEPRECATION")
+                overridePendingTransition(0, R.anim.app_close_exit)
+            }
+        }
+    }
+
+    private fun previewCallScreen() {
+        runCatching {
+            startActivity(
+                Intent(this, IncomingCallActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    putExtra(IncomingCallActivity.EXTRA_NAME, "Aarav Sharma")
+                    putExtra(IncomingCallActivity.EXTRA_PHONE, "+91 98765 43210")
+                    putExtra(IncomingCallActivity.EXTRA_MODE, IncomingCallActivity.MODE_INCOMING)
+                    putExtra(IncomingCallActivity.EXTRA_FROM_TELECOM, false)
+                    putExtra(IncomingCallActivity.EXTRA_FROM_POPUP, false)
+                    putExtra(IncomingCallActivity.EXTRA_PREVIEW_MODE, true)
+                }
+            )
+        }
     }
 
     private fun returnToActiveCall() {
