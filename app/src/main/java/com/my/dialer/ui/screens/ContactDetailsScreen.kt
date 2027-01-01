@@ -34,7 +34,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kyant.backdrop.Backdrop
+import com.my.dialer.ui.components.liquid.QweaBackdrop
 import com.my.dialer.R
 import com.my.dialer.data.CallType
 import com.my.dialer.data.ContactDetailTarget
@@ -48,7 +48,7 @@ import com.my.dialer.ui.viewmodel.DialerUiState
 fun ContactDetailsScreen(
     target: ContactDetailTarget,
     state: DialerUiState,
-    backdrop: Backdrop,
+    backdrop: QweaBackdrop?,
     onBack: () -> Unit,
     onCall: (name: String, phone: String, photoUri: String?) -> Unit,
     onMessage: (String) -> Unit,

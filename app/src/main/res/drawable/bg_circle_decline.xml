@@ -1,29 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Rich Ruby-Crimson core -->
-    <item>
-        <shape android:shape="oval">
-            <gradient
-                android:angle="315"
-                android:startColor="#FFFF5C73"
-                android:centerColor="#FFFF233E"
-                android:endColor="#FFC40023" />
-            <stroke
-                android:width="1.4dp"
-                android:color="#A6FFFFFF" />
-        </shape>
-    </item>
-    <!-- Glossy top-left Liquid Glass specular crescent -->
-    <item
-        android:top="3dp"
-        android:left="8dp"
-        android:right="8dp"
-        android:bottom="30dp">
-        <shape android:shape="oval">
-            <gradient
-                android:angle="270"
-                android:startColor="#55FFFFFF"
-                android:endColor="#00FFFFFF" />
-        </shape>
-    </item>
-</layer-list>
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <gradient
+        android:angle="315"
+        android:startColor="#FFFF5449"
+        android:endColor="#FFD9261C" />
+</shape>

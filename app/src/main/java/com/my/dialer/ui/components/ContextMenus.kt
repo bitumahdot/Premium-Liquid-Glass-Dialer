@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,10 +36,11 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.kyant.backdrop.Backdrop
+import com.example.liquidglass.GlassMaterial
 import com.my.dialer.R
 import com.my.dialer.data.DialerFormatter
-import com.my.dialer.ui.theme.DialerGlassStyles.liquidGlassModal
+import com.my.dialer.ui.components.liquid.QweaBackdrop
+import com.my.dialer.ui.components.liquid.QweaGlassBox
 import com.my.dialer.ui.theme.LocalDialerGlass
 
 data class GlassMenuAction(
@@ -50,8 +52,8 @@ data class GlassMenuAction(
 )
 
 /**
- * Floating in-window Liquid Glass quick-action sheet displayed on long-press of recents,
- * contacts, or favorites — genuinely refracting live screen content behind it.
+ * Floating in-window QWEA0 Liquid Glass quick-action sheet displayed on long-press of recents,
+ * contacts, or favorites.
  */
 @Composable
 fun GlassActionSheetDialog(
@@ -63,12 +65,12 @@ fun GlassActionSheetDialog(
     onDismiss: () -> Unit
 ) {
     val modalHost = LocalGlassModalHost.current
-    val currentTitle by androidx.compose.runtime.rememberUpdatedState(title)
-    val currentSubtitle by androidx.compose.runtime.rememberUpdatedState(subtitle)
-    val currentPhotoUri by androidx.compose.runtime.rememberUpdatedState(photoUri)
-    val currentInitial by androidx.compose.runtime.rememberUpdatedState(initial)
-    val currentActions by androidx.compose.runtime.rememberUpdatedState(actions)
-    val currentOnDismiss by androidx.compose.runtime.rememberUpdatedState(onDismiss)
+    val currentTitle by rememberUpdatedState(title)
+    val currentSubtitle by rememberUpdatedState(subtitle)
+    val currentPhotoUri by rememberUpdatedState(photoUri)
+    val currentInitial by rememberUpdatedState(initial)
+    val currentActions by rememberUpdatedState(actions)
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
 
     if (modalHost != null) {
         val owner = remember { Any() }
@@ -96,23 +98,35 @@ private fun ActionSheetBody(
     photoUri: String?,
     initial: String,
     actions: List<GlassMenuAction>,
-    backdrop: Backdrop,
+    backdrop: QweaBackdrop?,
     onDismiss: () -> Unit
 ) {
     val palette = LocalDialerGlass.current
-    Box(
+    QweaGlassBox(
+        backdrop = backdrop,
+        cornerRadius = 30.dp,
+        material = GlassMaterial.REGULAR,
+        tintColor = palette.surfaceGlassStrong,
+        tintStrength = if (palette.isDark) 0.72f else 0.86f,
+        bevelWidth = 18.dp,
+        refractionHeight = 14.dp,
+        dispersionStrength = 0.12f,
+        blurAmount = 22f,
+        edgeHighlightOpacity = 0.92f,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp)
-            .liquidGlassModal(backdrop = backdrop, palette = palette, cornerRadius = 30.dp)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = {}
             )
-            .padding(vertical = 18.dp)
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 18.dp)
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

@@ -113,11 +113,7 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.core)
 
-    // Main App Compose UI: Kyant0/AndroidLiquidGlass (Backdrop 2.0.2 + Shapes 1.2.1)
-    implementation(libs.kyant.backdrop)
-    implementation(libs.kyant.shapes)
-
-    // Call UI (Android Views): QWEA0/Liquid-Glass-Android v2.0.11 (SDF refraction, dispersion, sensor specular)
+    // Entire App UI + Call UI: QWEA0/Liquid-Glass-Android v2.0.11 (SDF refraction, dispersion, adaptive tint)
     implementation(libs.qwea.liquidglass)
 
     debugImplementation(libs.androidx.compose.ui.tooling)

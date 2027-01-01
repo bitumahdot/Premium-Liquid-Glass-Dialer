@@ -43,7 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kyant.backdrop.Backdrop
+import com.my.dialer.ui.components.liquid.QweaBackdrop
 import com.my.dialer.R
 import com.my.dialer.data.ContactDetailTarget
 import com.my.dialer.data.ContactItem
@@ -62,7 +62,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun ContactsScreen(
     state: DialerUiState,
-    backdrop: Backdrop,
+    backdrop: QweaBackdrop?,
     onQueryChange: (String) -> Unit,
     onRequestPermission: () -> Unit,
     onAddContact: () -> Unit,

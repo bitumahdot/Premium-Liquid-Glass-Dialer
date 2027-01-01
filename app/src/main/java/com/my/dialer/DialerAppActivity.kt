@@ -19,6 +19,9 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import com.my.dialer.data.ContactDetailTarget
 import com.my.dialer.data.DialerFormatter
 import com.my.dialer.data.DialerPreferences
@@ -131,68 +134,103 @@ class DialerAppActivity : ComponentActivity() {
             requestEssentialPermissions()
         }
 
-        setContent {
-            val state by viewModel.uiState.collectAsState()
-            val isDark = when (state.themeMode) {
-                ThemeMode.LIGHT -> false
-                ThemeMode.DARK -> true
-                ThemeMode.SYSTEM -> isSystemInDarkTheme()
-            }
+        val rootFrame = android.widget.FrameLayout(this)
+        val backdropHost = com.my.dialer.ui.components.liquid.QweaBackdropHostView(this)
+        val composeView = androidx.compose.ui.platform.ComposeView(this).apply {
+            setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            setContent {
+                val state by viewModel.uiState.collectAsState()
+                val isDark = when (state.themeMode) {
+                    ThemeMode.LIGHT -> false
+                    ThemeMode.DARK -> true
+                    ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                }
+                var backdropVersion by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
 
-            LaunchedEffect(isDark) {
-                enableEdgeToEdge(
-                    statusBarStyle = if (isDark) {
-                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-                    } else {
-                        SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
-                    },
-                    navigationBarStyle = if (isDark) {
-                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-                    } else {
-                        SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                LaunchedEffect(isDark) {
+                    enableEdgeToEdge(
+                        statusBarStyle = if (isDark) {
+                            SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                        } else {
+                            SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                        },
+                        navigationBarStyle = if (isDark) {
+                            SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                        } else {
+                            SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                        }
+                    )
+                }
+
+                PremiumDialerTheme(themeMode = state.themeMode) {
+                    val palette = com.my.dialer.ui.theme.LocalDialerGlass.current
+                    LaunchedEffect(palette.isDark, state.appBgUri, state.appBgIsVideo) {
+                        val changed = backdropHost.applyState(palette, state.appBgUri, state.appBgIsVideo)
+                        if (changed) backdropVersion++
                     }
-                )
-            }
-
-            PremiumDialerTheme(themeMode = state.themeMode) {
-                MainDialerScaffold(
-                    state = state,
-                    viewModel = viewModel,
-                    onRequestPermissions = ::requestEssentialPermissions,
-                    onRequestDefaultDialer = ::requestDefaultDialer,
-                    onOpenOverlayPermission = ::openOverlaySettings,
-                    onOpenFullScreenIntentSettings = ::openFullScreenIntentSettings,
-                    onOpenNotificationSettings = ::openNotificationSettings,
-                    onTestFloatingPopup = ::previewFloatingPopup,
-                    onTestHeadsUpBanner = ::previewHeadsUpBanner,
-                    onPreviewCallScreen = ::previewCallScreen,
-                    onReturnToActiveCall = ::returnToActiveCall,
-                    onInitiateCall = { name, phone, photoUri -> initiateCall(name, phone, photoUri) },
-                    onConfirmCallNow = { _, phone, _ -> executeCall(phone) },
-                    onCallVoicemail = ::callVoicemail,
-                    onSpeedDial = ::dialSpeedSlot,
-                    onSendSms = { phone -> TelecomHelper.sendSms(this, phone) },
-                    onShareContact = { name, phone -> TelecomHelper.shareContact(this, name, phone) },
-                    onCopyNumber = { phone ->
-                        TelecomHelper.copyToClipboard(this, "phone", phone)
-                        viewModel.showToast("Number copied")
-                    },
-                    onAddContact = { phone -> TelecomHelper.insertContact(this, phone) },
-                    onEditSystemContact = { id -> TelecomHelper.viewOrEditSystemContact(this, id) },
-                    onPickCallBg = { launchSafely { pickCallBgLauncher.launch(arrayOf("image/*", "video/*")) } },
-                    onPickAppBg = { launchSafely { pickAppBgLauncher.launch(arrayOf("image/*", "video/*")) } },
-                    onPickPopupBg = { launchSafely { pickPopupBgLauncher.launch(arrayOf("image/*")) } },
-                    onPickRingtoneFile = {
-                        CustomRingtonePlayer.stop()
-                        launchSafely { pickRingtoneFileLauncher.launch(arrayOf("audio/*")) }
-                    },
-                    onPickSystemRingtone = ::openSystemRingtonePicker,
-                    onPreviewRingtone = ::previewCurrentRingtone,
-                    onStopRingtonePreview = { CustomRingtonePlayer.stop() }
-                )
+                    val qweaBackdrop = androidx.compose.runtime.remember(backdropHost, state.appBgIsVideo, backdropVersion) {
+                        com.my.dialer.ui.components.liquid.QweaBackdrop(
+                            sourceView = backdropHost,
+                            isVideo = state.appBgIsVideo,
+                            version = backdropVersion
+                        )
+                    }
+                    MainDialerScaffold(
+                        state = state,
+                        viewModel = viewModel,
+                        qweaBackdrop = qweaBackdrop,
+                        onRequestPermissions = ::requestEssentialPermissions,
+                        onRequestDefaultDialer = ::requestDefaultDialer,
+                        onOpenOverlayPermission = ::openOverlaySettings,
+                        onOpenFullScreenIntentSettings = ::openFullScreenIntentSettings,
+                        onOpenNotificationSettings = ::openNotificationSettings,
+                        onTestFloatingPopup = ::previewFloatingPopup,
+                        onTestHeadsUpBanner = ::previewHeadsUpBanner,
+                        onPreviewCallScreen = ::previewCallScreen,
+                        onReturnToActiveCall = ::returnToActiveCall,
+                        onInitiateCall = { name, phone, photoUri -> initiateCall(name, phone, photoUri) },
+                        onConfirmCallNow = { _, phone, _ -> executeCall(phone) },
+                        onCallVoicemail = ::callVoicemail,
+                        onSpeedDial = ::dialSpeedSlot,
+                        onSendSms = { phone -> TelecomHelper.sendSms(this@DialerAppActivity, phone) },
+                        onShareContact = { name, phone -> TelecomHelper.shareContact(this@DialerAppActivity, name, phone) },
+                        onCopyNumber = { phone ->
+                            TelecomHelper.copyToClipboard(this@DialerAppActivity, "phone", phone)
+                            viewModel.showToast("Number copied")
+                        },
+                        onAddContact = { phone -> TelecomHelper.insertContact(this@DialerAppActivity, phone) },
+                        onEditSystemContact = { id -> TelecomHelper.viewOrEditSystemContact(this@DialerAppActivity, id) },
+                        onPickCallBg = { launchSafely { pickCallBgLauncher.launch(arrayOf("image/*", "video/*")) } },
+                        onPickAppBg = { launchSafely { pickAppBgLauncher.launch(arrayOf("image/*", "video/*")) } },
+                        onPickPopupBg = { launchSafely { pickPopupBgLauncher.launch(arrayOf("image/*")) } },
+                        onPickRingtoneFile = {
+                            CustomRingtonePlayer.stop()
+                            launchSafely { pickRingtoneFileLauncher.launch(arrayOf("audio/*")) }
+                        },
+                        onPickSystemRingtone = ::openSystemRingtonePicker,
+                        onPreviewRingtone = ::previewCurrentRingtone,
+                        onStopRingtonePreview = { CustomRingtonePlayer.stop() }
+                    )
+                }
             }
         }
+        val match = android.widget.FrameLayout.LayoutParams(
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT
+        )
+        rootFrame.addView(backdropHost, match)
+        rootFrame.addView(
+            composeView,
+            android.widget.FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        qweaBackdropHost = backdropHost
+        setContentView(rootFrame)
     }
+
+    private var qweaBackdropHost: com.my.dialer.ui.components.liquid.QweaBackdropHostView? = null
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -202,7 +240,13 @@ class DialerAppActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        qweaBackdropHost?.onResume()
         viewModel.refreshData()
+    }
+
+    override fun onPause() {
+        qweaBackdropHost?.onPause()
+        super.onPause()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -211,6 +255,8 @@ class DialerAppActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        qweaBackdropHost?.onDestroy()
+        qweaBackdropHost = null
         CustomRingtonePlayer.stop()
         super.onDestroy()
     }

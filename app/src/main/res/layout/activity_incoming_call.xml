@@ -4,1058 +4,934 @@
     android:id="@+id/callRootFrame"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@android:color/transparent"
     android:clipChildren="false"
     android:clipToPadding="false">
 
-    <!-- Morph scrim behind expanding popup window -->
+    <!-- Subtle dimming backdrop during Dynamic Island popup-to-fullscreen expansion -->
     <View
-        android:id="@+id/morphDimScrim"
+        android:id="@+id/callTransitionScrim"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#CC05070C"
+        android:background="#FF05070C"
+        android:alpha="0"
         android:visibility="gone" />
 
-    <!-- Full continuous morphing Call Surface -->
+    <!-- Restrained ColorOS 17 lower-border sweep accent (tracks expanding bottom edge) -->
+    <View
+        android:id="@+id/callLowerBorderGlow"
+        android:layout_width="match_parent"
+        android:layout_height="3dp"
+        android:layout_gravity="top"
+        android:background="@drawable/bg_lower_border_cue"
+        android:alpha="0"
+        android:visibility="gone"
+        android:elevation="24dp" />
+
+    <!-- Single Continuous Expanding Call Surface -->
     <FrameLayout
-        android:id="@+id/callMorphSurface"
+        android:id="@+id/callSurfaceContainer"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#05070C"
         android:clipChildren="false"
         android:clipToPadding="false">
 
-        <!-- Full-Bleed Contact Poster Backdrop sampled by QWEA0 LiquidGlassView -->
-        <FrameLayout
-            android:id="@+id/callBackdrop"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent">
+    <!-- Full-Bleed Contact Poster Backdrop -->
+    <FrameLayout
+        android:id="@+id/callBackdrop"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
 
-            <ImageView
-                android:id="@+id/ivCallerPoster"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:scaleType="centerCrop"
-                android:src="@drawable/caller_poster" />
-
-            <VideoView
-                android:id="@+id/vvCallerVideo"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:visibility="gone" />
-
-            <View
-                android:id="@+id/posterScrim"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:background="@drawable/bg_poster_scrim" />
-        </FrameLayout>
-
-        <!-- Foreground Calling UI (exact NewProject20 layout & spacing) -->
-        <androidx.constraintlayout.widget.ConstraintLayout
-            android:id="@+id/callContentRoot"
+        <ImageView
+            android:id="@+id/ivCallerPoster"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:scaleType="centerCrop"
+            android:src="@drawable/caller_poster" />
+
+        <VideoView
+            android:id="@+id/videoCallBackdrop"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_gravity="center"
+            android:visibility="gone" />
+
+        <View
+            android:id="@+id/posterScrim"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/bg_poster_scrim" />
+    </FrameLayout>
+
+    <!-- Foreground Calling UI -->
+    <FrameLayout
+        android:id="@+id/callForegroundContainer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:paddingHorizontal="20dp"
+        android:paddingTop="58dp"
+        android:paddingBottom="28dp">
+
+        <!-- Top Contact Poster Header -->
+        <LinearLayout
+            android:id="@+id/posterHeader"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
             android:clipChildren="false"
-            android:clipToPadding="false"
-            android:paddingHorizontal="20dp"
-            android:paddingTop="58dp"
-            android:paddingBottom="28dp">
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:layout_gravity="top|center_horizontal">
 
-            <!-- Top Contact Poster Header -->
-            <LinearLayout
-                android:id="@+id/posterHeader"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:clipChildren="false"
-                android:gravity="center_horizontal"
-                android:orientation="vertical"
-                app:layout_constraintEnd_toEndOf="parent"
-                app:layout_constraintStart_toStartOf="parent"
-                app:layout_constraintTop_toTopOf="parent">
+            <!-- Dynamic Island-style Clear Liquid Glass Status Pill -->
+            <com.example.liquidglass.LiquidGlassView
+                android:id="@+id/glassStatusPill"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                app:adaptiveTint="true"
+                app:backdropSourceId="@id/callBackdrop"
+                app:bevelWidth="14dp"
+                app:cornerRadius="999dp"
+                app:dispersionStrength="0.10"
+                app:glassMaterial="clear"
+                app:refractionHeight="9dp"
+                app:sensorHighlight="true">
 
-                <!-- Dynamic Island-style Clear Liquid Glass Status Pill (QWEA0) -->
-                <com.example.liquidglass.LiquidGlassView
-                    android:id="@+id/glassStatusPill"
+                <LinearLayout
                     android:layout_width="wrap_content"
-                    android:layout_height="34dp"
-                    app:adaptiveTint="true"
-                    app:backdropSourceId="@id/callBackdrop"
-                    app:bevelWidth="14dp"
-                    app:cornerRadius="999dp"
-                    app:dispersionStrength="0.14"
-                    app:glassMaterial="clear"
-                    app:refractionHeight="10dp"
-                    app:sensorHighlight="true">
+                    android:layout_height="match_parent"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="16dp">
+
+                    <View
+                        android:id="@+id/incomingDot"
+                        android:layout_width="7dp"
+                        android:layout_height="7dp"
+                        android:layout_marginEnd="8dp"
+                        android:background="@drawable/bg_live_dot" />
 
                     <LinearLayout
+                        android:id="@+id/waveContainer"
                         android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
+                        android:layout_height="14dp"
+                        android:layout_marginEnd="8dp"
                         android:gravity="center_vertical"
                         android:orientation="horizontal"
-                        android:paddingHorizontal="16dp">
+                        android:visibility="gone">
 
                         <View
-                            android:id="@+id/incomingDot"
-                            android:layout_width="8dp"
+                            android:id="@+id/waveBar1"
+                            android:layout_width="2.5dp"
+                            android:layout_height="6dp"
+                            android:layout_marginEnd="2dp"
+                            android:background="@drawable/bg_wave_bar" />
+
+                        <View
+                            android:id="@+id/waveBar2"
+                            android:layout_width="2.5dp"
+                            android:layout_height="12dp"
+                            android:layout_marginEnd="2dp"
+                            android:background="@drawable/bg_wave_bar" />
+
+                        <View
+                            android:id="@+id/waveBar3"
+                            android:layout_width="2.5dp"
                             android:layout_height="8dp"
-                            android:layout_marginEnd="8dp"
-                            android:background="@drawable/bg_live_dot" />
-
-                        <LinearLayout
-                            android:id="@+id/waveContainer"
-                            android:layout_width="wrap_content"
-                            android:layout_height="14dp"
-                            android:layout_marginEnd="8dp"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal"
-                            android:visibility="gone">
-
-                            <View
-                                android:id="@+id/waveBar1"
-                                android:layout_width="2.5dp"
-                                android:layout_height="6dp"
-                                android:layout_marginEnd="2dp"
-                                android:background="@drawable/bg_wave_bar" />
-
-                            <View
-                                android:id="@+id/waveBar2"
-                                android:layout_width="2.5dp"
-                                android:layout_height="12dp"
-                                android:layout_marginEnd="2dp"
-                                android:background="@drawable/bg_wave_bar" />
-
-                            <View
-                                android:id="@+id/waveBar3"
-                                android:layout_width="2.5dp"
-                                android:layout_height="8dp"
-                                android:layout_marginEnd="2dp"
-                                android:background="@drawable/bg_wave_bar" />
-
-                            <View
-                                android:id="@+id/waveBar4"
-                                android:layout_width="2.5dp"
-                                android:layout_height="10dp"
-                                android:background="@drawable/bg_wave_bar" />
-                        </LinearLayout>
-
-                        <TextView
-                            android:id="@+id/tvCallStatus"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:fontFamily="sans-serif-medium"
-                            android:letterSpacing="0.03"
-                            android:text="Incoming Call • HD"
-                            android:textColor="#F5FFFFFF"
-                            android:textSize="13sp" />
-                    </LinearLayout>
-                </com.example.liquidglass.LiquidGlassView>
-
-                <TextView
-                    android:id="@+id/tvCallerName"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:ellipsize="end"
-                    android:fontFamily="sans-serif-black"
-                    android:gravity="center"
-                    android:letterSpacing="-0.035"
-                    android:lineSpacingMultiplier="0.92"
-                    android:maxLines="2"
-                    android:shadowColor="#99000000"
-                    android:shadowDy="4"
-                    android:shadowRadius="22"
-                    android:text="Aarav Sharma"
-                    android:textColor="#FFFFFF"
-                    android:textSize="50sp" />
-
-                <TextView
-                    android:id="@+id/tvCallerNumber"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="5dp"
-                    android:fontFamily="sans-serif-medium"
-                    android:shadowColor="#77000000"
-                    android:shadowDy="2"
-                    android:shadowRadius="10"
-                    android:text="+91 98765 43210 • Mobile"
-                    android:textColor="#CCFFFFFF"
-                    android:textSize="14sp" />
-            </LinearLayout>
-
-            <!-- ============================================================= -->
-            <!-- STATE 1: INCOMING CALL (3 Utility Pills + Ruby Red + Emerald) -->
-            <!-- ============================================================= -->
-            <LinearLayout
-                android:id="@+id/incomingContainer"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:clipChildren="false"
-                android:clipToPadding="false"
-                android:gravity="center_horizontal"
-                android:orientation="vertical"
-                app:layout_constraintBottom_toBottomOf="parent"
-                app:layout_constraintEnd_toEndOf="parent"
-                app:layout_constraintStart_toStartOf="parent">
-
-                <!-- Quick-Reply QWEA0 Liquid Glass Sheet -->
-                <com.example.liquidglass.LiquidGlassView
-                    android:id="@+id/quickReplyGlassSheet"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="14dp"
-                    android:visibility="gone"
-                    app:adaptiveTint="true"
-                    app:backdropSourceId="@id/callBackdrop"
-                    app:bevelWidth="24dp"
-                    app:cornerRadius="28dp"
-                    app:dispersionStrength="0.16"
-                    app:glassMaterial="regular"
-                    app:refractionHeight="14dp"
-                    app:sensorHighlight="true">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:padding="14dp">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="6dp"
-                            android:layout_marginBottom="10dp"
-                            android:fontFamily="sans-serif-medium"
-                            android:letterSpacing="0.06"
-                            android:text="QUICK REPLY"
-                            android:textColor="#B3FFFFFF"
-                            android:textSize="11sp" />
-
-                        <TextView
-                            android:id="@+id/replyOption1"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginBottom="8dp"
-                            android:background="@drawable/bg_reply_row"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:paddingHorizontal="16dp"
-                            android:paddingVertical="12dp"
-                            android:text="Sorry, I can't talk right now."
-                            android:textColor="#FFFFFF"
-                            android:textSize="14sp" />
-
-                        <TextView
-                            android:id="@+id/replyOption2"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginBottom="8dp"
-                            android:background="@drawable/bg_reply_row"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:paddingHorizontal="16dp"
-                            android:paddingVertical="12dp"
-                            android:text="I'm on my way!"
-                            android:textColor="#FFFFFF"
-                            android:textSize="14sp" />
-
-                        <TextView
-                            android:id="@+id/replyOption3"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:background="@drawable/bg_reply_row"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:paddingHorizontal="16dp"
-                            android:paddingVertical="12dp"
-                            android:text="Can I call you back later?"
-                            android:textColor="#FFFFFF"
-                            android:textSize="14sp" />
-                    </LinearLayout>
-                </com.example.liquidglass.LiquidGlassView>
-
-                <!-- 3-Pill Clear QWEA0 Liquid Glass Utility Bar -->
-                <LinearLayout
-                    android:id="@+id/utilityPillsRow"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="16dp"
-                    android:clipChildren="false"
-                    android:gravity="center"
-                    android:orientation="horizontal">
-
-                    <com.example.liquidglass.LiquidGlassView
-                        android:id="@+id/btnRemind"
-                        android:layout_width="0dp"
-                        android:layout_height="44dp"
-                        android:layout_marginEnd="10dp"
-                        android:layout_weight="1"
-                        android:clickable="true"
-                        android:focusable="true"
-                        app:adaptiveTint="true"
-                        app:backdropSourceId="@id/callBackdrop"
-                        app:bevelWidth="16dp"
-                        app:cornerRadius="999dp"
-                        app:dispersionStrength="0.14"
-                        app:glassMaterial="clear"
-                        app:refractionHeight="10dp"
-                        app:sensorHighlight="true">
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:gravity="center"
-                            android:orientation="horizontal">
-
-                            <ImageView
-                                android:layout_width="16dp"
-                                android:layout_height="16dp"
-                                android:layout_marginEnd="6dp"
-                                android:src="@drawable/ic_bell" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:fontFamily="sans-serif-medium"
-                                android:text="Remind"
-                                android:textColor="#FFFFFF"
-                                android:textSize="12.5sp" />
-                        </LinearLayout>
-                    </com.example.liquidglass.LiquidGlassView>
-
-                    <com.example.liquidglass.LiquidGlassView
-                        android:id="@+id/btnMessage"
-                        android:layout_width="0dp"
-                        android:layout_height="44dp"
-                        android:layout_marginEnd="10dp"
-                        android:layout_weight="1"
-                        android:clickable="true"
-                        android:focusable="true"
-                        app:adaptiveTint="true"
-                        app:backdropSourceId="@id/callBackdrop"
-                        app:bevelWidth="16dp"
-                        app:cornerRadius="999dp"
-                        app:dispersionStrength="0.14"
-                        app:glassMaterial="clear"
-                        app:refractionHeight="10dp"
-                        app:sensorHighlight="true">
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:gravity="center"
-                            android:orientation="horizontal">
-
-                            <ImageView
-                                android:layout_width="16dp"
-                                android:layout_height="16dp"
-                                android:layout_marginEnd="6dp"
-                                android:src="@drawable/ic_message" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:fontFamily="sans-serif-medium"
-                                android:text="Message"
-                                android:textColor="#FFFFFF"
-                                android:textSize="12.5sp" />
-                        </LinearLayout>
-                    </com.example.liquidglass.LiquidGlassView>
-
-                    <com.example.liquidglass.LiquidGlassView
-                        android:id="@+id/btnSilence"
-                        android:layout_width="0dp"
-                        android:layout_height="44dp"
-                        android:layout_weight="1"
-                        android:clickable="true"
-                        android:focusable="true"
-                        app:adaptiveTint="true"
-                        app:backdropSourceId="@id/callBackdrop"
-                        app:bevelWidth="16dp"
-                        app:cornerRadius="999dp"
-                        app:dispersionStrength="0.14"
-                        app:glassMaterial="clear"
-                        app:refractionHeight="10dp"
-                        app:sensorHighlight="true">
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:gravity="center"
-                            android:orientation="horizontal">
-
-                            <ImageView
-                                android:id="@+id/ivSilence"
-                                android:layout_width="16dp"
-                                android:layout_height="16dp"
-                                android:layout_marginEnd="6dp"
-                                android:src="@drawable/ic_silence" />
-
-                            <TextView
-                                android:id="@+id/tvSilence"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:fontFamily="sans-serif-medium"
-                                android:text="Silence"
-                                android:textColor="#FFFFFF"
-                                android:textSize="12.5sp" />
-                        </LinearLayout>
-                    </com.example.liquidglass.LiquidGlassView>
-                </LinearLayout>
-
-                <!-- Split Action Bar: Luminous Ruby-Crimson Decline Orb + Emerald Slide-to-Answer Track -->
-                <LinearLayout
-                    android:id="@+id/splitActionBar"
-                    android:layout_width="match_parent"
-                    android:layout_height="84dp"
-                    android:clipChildren="false"
-                    android:clipToPadding="false"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <!-- Ruby-Crimson QWEA0 Liquid Glass Decline Orb + Breathing Halo Ring -->
-                    <FrameLayout
-                        android:layout_width="78dp"
-                        android:layout_height="78dp"
-                        android:layout_marginEnd="14dp"
-                        android:clipChildren="false"
-                        android:clipToPadding="false">
+                            android:layout_marginEnd="2dp"
+                            android:background="@drawable/bg_wave_bar" />
 
                         <View
-                            android:id="@+id/declineHaloRing"
-                            android:layout_width="78dp"
-                            android:layout_height="78dp"
-                            android:background="@drawable/bg_halo_crimson" />
+                            android:id="@+id/waveBar4"
+                            android:layout_width="2.5dp"
+                            android:layout_height="10dp"
+                            android:background="@drawable/bg_wave_bar" />
+                    </LinearLayout>
 
-                        <com.example.liquidglass.LiquidGlassView
-                            android:id="@+id/btnDeclineGlass"
-                            android:layout_width="78dp"
-                            android:layout_height="78dp"
-                            android:clickable="true"
-                            android:focusable="true"
-                            app:adaptiveTint="false"
-                            app:backdropSourceId="@id/callBackdrop"
-                            app:bevelWidth="26dp"
-                            app:cornerRadius="999dp"
-                            app:dispersionStrength="0.18"
-                            app:glassMaterial="regular"
-                            app:glassTint="#FF2442"
-                            app:glassTintStrength="0.68"
-                            app:refractionHeight="16dp"
-                            app:sensorHighlight="true">
-
-                            <ImageView
-                                android:layout_width="30dp"
-                                android:layout_height="30dp"
-                                android:layout_gravity="center"
-                                android:src="@drawable/ic_call_decline" />
-                        </com.example.liquidglass.LiquidGlassView>
-                    </FrameLayout>
-
-                    <!-- Emerald-Jade QWEA0 Liquid Glass Slide-to-Answer Track -->
-                    <com.example.liquidglass.LiquidGlassView
-                        android:id="@+id/slideAnswerTrack"
-                        android:layout_width="0dp"
-                        android:layout_height="78dp"
-                        android:layout_weight="1"
-                        android:clipChildren="false"
-                        app:adaptiveTint="false"
-                        app:backdropSourceId="@id/callBackdrop"
-                        app:bevelWidth="26dp"
-                        app:cornerRadius="999dp"
-                        app:dispersionStrength="0.18"
-                        app:glassMaterial="regular"
-                        app:glassTint="#1DE569"
-                        app:glassTintStrength="0.28"
-                        app:refractionHeight="16dp"
-                        app:sensorHighlight="true">
-
-                        <FrameLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:clipChildren="false"
-                            android:padding="7dp">
-
-                            <!-- Progressive Emerald Trail -->
-                            <View
-                                android:id="@+id/slideGlowFill"
-                                android:layout_width="0dp"
-                                android:layout_height="64dp"
-                                android:layout_gravity="start|center_vertical"
-                                android:background="@drawable/bg_slide_glow_fill" />
-
-                            <!-- Prompt + Sequential Glowing Chevrons -->
-                            <LinearLayout
-                                android:id="@+id/llSlidePrompt"
-                                android:layout_width="match_parent"
-                                android:layout_height="match_parent"
-                                android:gravity="center"
-                                android:orientation="horizontal"
-                                android:paddingStart="58dp"
-                                android:paddingEnd="8dp">
-
-                                <TextView
-                                    android:id="@+id/tvSlidePrompt"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:fontFamily="sans-serif-medium"
-                                    android:letterSpacing="0.03"
-                                    android:text="Slide to answer "
-                                    android:textColor="#F2FFFFFF"
-                                    android:textSize="14.5sp" />
-
-                                <TextView
-                                    android:id="@+id/chev1"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:text="›"
-                                    android:textColor="#FF6EFFAA"
-                                    android:textSize="20sp"
-                                    android:textStyle="bold" />
-
-                                <TextView
-                                    android:id="@+id/chev2"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:text="›"
-                                    android:textColor="#FF6EFFAA"
-                                    android:textSize="20sp"
-                                    android:textStyle="bold" />
-
-                                <TextView
-                                    android:id="@+id/chev3"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:text="›"
-                                    android:textColor="#FF6EFFAA"
-                                    android:textSize="20sp"
-                                    android:textStyle="bold" />
-                            </LinearLayout>
-
-                            <!-- Dual Sonar Rings behind Emerald Thumb -->
-                            <View
-                                android:id="@+id/sonarRing1"
-                                android:layout_width="64dp"
-                                android:layout_height="64dp"
-                                android:layout_gravity="start|center_vertical"
-                                android:background="@drawable/bg_halo_emerald" />
-
-                            <View
-                                android:id="@+id/sonarRing2"
-                                android:layout_width="64dp"
-                                android:layout_height="64dp"
-                                android:layout_gravity="start|center_vertical"
-                                android:background="@drawable/bg_halo_emerald" />
-
-                            <!-- Glossy Emerald Start / Answer Orb Thumb -->
-                            <FrameLayout
-                                android:id="@+id/slideAcceptThumb"
-                                android:layout_width="64dp"
-                                android:layout_height="64dp"
-                                android:layout_gravity="start|center_vertical"
-                                android:background="@drawable/bg_slide_thumb"
-                                android:clickable="true"
-                                android:elevation="6dp"
-                                android:focusable="true">
-
-                                <ImageView
-                                    android:id="@+id/ivAcceptIcon"
-                                    android:layout_width="27dp"
-                                    android:layout_height="27dp"
-                                    android:layout_gravity="center"
-                                    android:src="@drawable/ic_call_accept" />
-                            </FrameLayout>
-                        </FrameLayout>
-                    </com.example.liquidglass.LiquidGlassView>
+                    <TextView
+                        android:id="@+id/tvCallStatus"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="sans-serif-medium"
+                        android:letterSpacing="0.03"
+                        android:text="Incoming Call • HD"
+                        android:textColor="#F2FFFFFF"
+                        android:textSize="13sp" />
                 </LinearLayout>
-            </LinearLayout>
+            </com.example.liquidglass.LiquidGlassView>
 
-            <!-- ============================================================= -->
-            <!-- STATE 2: IN-CALL (Expandable 3x2/DTMF Sheet + 4-Button Dock)  -->
-            <!-- ============================================================= -->
-            <LinearLayout
-                android:id="@+id/inCallContainer"
-                android:layout_width="match_parent"
+            <TextView
+                android:id="@+id/tvCallerName"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:clipChildren="false"
-                android:clipToPadding="false"
-                android:gravity="center_horizontal"
-                android:orientation="vertical"
+                android:layout_marginTop="10dp"
+                android:fontFamily="sans-serif-black"
+                android:gravity="center"
+                android:letterSpacing="-0.035"
+                android:lineSpacingMultiplier="0.92"
+                android:shadowColor="#80000000"
+                android:shadowDy="4"
+                android:shadowRadius="20"
+                android:text="Aarav Sharma"
+                android:textColor="#FFFFFF"
+                android:textSize="54sp" />
+
+            <TextView
+                android:id="@+id/tvCallerNumber"
                 android:visibility="gone"
-                app:layout_constraintBottom_toBottomOf="parent"
-                app:layout_constraintEnd_toEndOf="parent"
-                app:layout_constraintStart_toStartOf="parent">
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:fontFamily="sans-serif-medium"
+                android:shadowColor="#66000000"
+                android:shadowDy="2"
+                android:shadowRadius="8"
+                android:text="+91 98765 43210 • Mobile"
+                android:textColor="#B8FFFFFF"
+                android:textSize="14sp" />
+        </LinearLayout>
 
-                <!-- Expandable QWEA0 Liquid Glass Sheet -->
-                <com.example.liquidglass.LiquidGlassView
-                    android:id="@+id/expandableGlassSheet"
+        <!-- ============================================================= -->
+        <!-- STATE 1: NEW INCOMING CALL DESIGN                             -->
+        <!-- 3-Pill Utility Row + Decline Glass Orb + Slide-to-Answer Track-->
+        <!-- ============================================================= -->
+        <LinearLayout
+            android:id="@+id/incomingContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:layout_gravity="bottom|center_horizontal">
+
+            <!-- Quick-Reply Liquid Glass Sheet (toggles on Message tap) -->
+            <com.example.liquidglass.LiquidGlassView
+                android:id="@+id/quickReplyGlassSheet"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="14dp"
+                android:visibility="gone"
+                app:adaptiveTint="true"
+                app:backdropSourceId="@id/callBackdrop"
+                app:bevelWidth="24dp"
+                app:cornerRadius="28dp"
+                app:dispersionStrength="0.14"
+                app:glassMaterial="regular"
+                app:refractionHeight="14dp"
+                app:sensorHighlight="true">
+
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="14dp"
-                    android:visibility="gone"
-                    app:adaptiveTint="true"
-                    app:backdropSourceId="@id/callBackdrop"
-                    app:bevelWidth="26dp"
-                    app:cornerRadius="32dp"
-                    app:dispersionStrength="0.16"
-                    app:glassMaterial="regular"
-                    app:refractionHeight="15dp"
-                    app:sensorHighlight="true">
+                    android:orientation="vertical"
+                    android:padding="14dp">
 
-                    <LinearLayout
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:layout_marginBottom="10dp"
+                        android:fontFamily="sans-serif-medium"
+                        android:letterSpacing="0.04"
+                        android:text="QUICK REPLY"
+                        android:textColor="#99FFFFFF"
+                        android:textSize="11sp" />
+
+                    <TextView
+                        android:id="@+id/replyOption1"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:gravity="center_horizontal"
-                        android:orientation="vertical"
-                        android:paddingHorizontal="18dp"
-                        android:paddingTop="12dp"
-                        android:paddingBottom="20dp">
+                        android:layout_marginBottom="8dp"
+                        android:background="@drawable/bg_reply_row"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:paddingHorizontal="16dp"
+                        android:paddingVertical="12dp"
+                        android:text="Sorry, I can't talk right now."
+                        android:textColor="#FFFFFF"
+                        android:textSize="14sp" />
 
-                        <View
-                            android:layout_width="38dp"
-                            android:layout_height="4dp"
-                            android:layout_marginBottom="16dp"
-                            android:background="@drawable/bg_sheet_handle" />
+                    <TextView
+                        android:id="@+id/replyOption2"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="8dp"
+                        android:background="@drawable/bg_reply_row"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:paddingHorizontal="16dp"
+                        android:paddingVertical="12dp"
+                        android:text="I'm on my way!"
+                        android:textColor="#FFFFFF"
+                        android:textSize="14sp" />
 
-                        <!-- PANEL A: 3x2 Call Controls -->
-                        <LinearLayout
-                            android:id="@+id/sheetControlsGrid"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:orientation="vertical">
+                    <TextView
+                        android:id="@+id/replyOption3"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_reply_row"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:paddingHorizontal="16dp"
+                        android:paddingVertical="12dp"
+                        android:text="Can I call you back later?"
+                        android:textColor="#FFFFFF"
+                        android:textSize="14sp" />
+                </LinearLayout>
+            </com.example.liquidglass.LiquidGlassView>
 
-                            <LinearLayout
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginBottom="18dp"
-                                android:gravity="center"
-                                android:orientation="horizontal">
+            <!-- 3-Pill Clear Liquid Glass Utility Bar -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp"
+                android:clipChildren="false"
+                android:gravity="center"
+                android:orientation="horizontal">
 
-                                <LinearLayout
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_weight="1"
-                                    android:gravity="center"
-                                    android:orientation="vertical">
-
-                                    <FrameLayout
-                                        android:id="@+id/btnKeypad"
-                                        android:layout_width="58dp"
-                                        android:layout_height="58dp"
-                                        android:background="@drawable/bg_dock_btn_idle"
-                                        android:clickable="true"
-                                        android:focusable="true">
-
-                                        <ImageView
-                                            android:layout_width="24dp"
-                                            android:layout_height="24dp"
-                                            android:layout_gravity="center"
-                                            android:src="@drawable/ic_keypad" />
-                                    </FrameLayout>
-
-                                    <TextView
-                                        android:layout_width="wrap_content"
-                                        android:layout_height="wrap_content"
-                                        android:layout_marginTop="7dp"
-                                        android:text="Keypad"
-                                        android:textColor="#E6FFFFFF"
-                                        android:textSize="12sp" />
-                                </LinearLayout>
-
-                                <LinearLayout
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_weight="1"
-                                    android:gravity="center"
-                                    android:orientation="vertical">
-
-                                    <FrameLayout
-                                        android:id="@+id/btnBluetooth"
-                                        android:layout_width="58dp"
-                                        android:layout_height="58dp"
-                                        android:background="@drawable/bg_dock_btn_idle"
-                                        android:clickable="true"
-                                        android:focusable="true">
-
-                                        <ImageView
-                                            android:id="@+id/ivBluetooth"
-                                            android:layout_width="24dp"
-                                            android:layout_height="24dp"
-                                            android:layout_gravity="center"
-                                            android:src="@drawable/ic_bluetooth" />
-                                    </FrameLayout>
-
-                                    <TextView
-                                        android:layout_width="wrap_content"
-                                        android:layout_height="wrap_content"
-                                        android:layout_marginTop="7dp"
-                                        android:text="Audio"
-                                        android:textColor="#E6FFFFFF"
-                                        android:textSize="12sp" />
-                                </LinearLayout>
-
-                                <LinearLayout
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_weight="1"
-                                    android:gravity="center"
-                                    android:orientation="vertical">
-
-                                    <FrameLayout
-                                        android:id="@+id/btnAddCall"
-                                        android:layout_width="58dp"
-                                        android:layout_height="58dp"
-                                        android:background="@drawable/bg_dock_btn_idle"
-                                        android:clickable="true"
-                                        android:focusable="true">
-
-                                        <ImageView
-                                            android:layout_width="24dp"
-                                            android:layout_height="24dp"
-                                            android:layout_gravity="center"
-                                            android:src="@drawable/ic_add_call" />
-                                    </FrameLayout>
-
-                                    <TextView
-                                        android:layout_width="wrap_content"
-                                        android:layout_height="wrap_content"
-                                        android:layout_marginTop="7dp"
-                                        android:text="Add Call"
-                                        android:textColor="#E6FFFFFF"
-                                        android:textSize="12sp" />
-                                </LinearLayout>
-                            </LinearLayout>
-
-                            <LinearLayout
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:gravity="center"
-                                android:orientation="horizontal">
-
-                                <LinearLayout
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_weight="1"
-                                    android:gravity="center"
-                                    android:orientation="vertical">
-
-                                    <FrameLayout
-                                        android:id="@+id/btnVideo"
-                                        android:layout_width="58dp"
-                                        android:layout_height="58dp"
-                                        android:background="@drawable/bg_dock_btn_idle"
-                                        android:clickable="true"
-                                        android:focusable="true">
-
-                                        <ImageView
-                                            android:layout_width="24dp"
-                                            android:layout_height="24dp"
-                                            android:layout_gravity="center"
-                                            android:src="@drawable/ic_video" />
-                                    </FrameLayout>
-
-                                    <TextView
-                                        android:layout_width="wrap_content"
-                                        android:layout_height="wrap_content"
-                                        android:layout_marginTop="7dp"
-                                        android:text="Video"
-                                        android:textColor="#E6FFFFFF"
-                                        android:textSize="12sp" />
-                                </LinearLayout>
-
-                                <LinearLayout
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_weight="1"
-                                    android:gravity="center"
-                                    android:orientation="vertical">
-
-                                    <FrameLayout
-                                        android:id="@+id/btnHold"
-                                        android:layout_width="58dp"
-                                        android:layout_height="58dp"
-                                        android:background="@drawable/bg_dock_btn_idle"
-                                        android:clickable="true"
-                                        android:focusable="true">
-
-                                        <ImageView
-                                            android:id="@+id/ivHold"
-                                            android:layout_width="24dp"
-                                            android:layout_height="24dp"
-                                            android:layout_gravity="center"
-                                            android:src="@drawable/ic_hold" />
-                                    </FrameLayout>
-
-                                    <TextView
-                                        android:id="@+id/tvHoldLabel"
-                                        android:layout_width="wrap_content"
-                                        android:layout_height="wrap_content"
-                                        android:layout_marginTop="7dp"
-                                        android:text="Hold"
-                                        android:textColor="#E6FFFFFF"
-                                        android:textSize="12sp" />
-                                </LinearLayout>
-
-                                <LinearLayout
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_weight="1"
-                                    android:gravity="center"
-                                    android:orientation="vertical">
-
-                                    <FrameLayout
-                                        android:id="@+id/btnRecord"
-                                        android:layout_width="58dp"
-                                        android:layout_height="58dp"
-                                        android:background="@drawable/bg_dock_btn_idle"
-                                        android:clickable="true"
-                                        android:focusable="true">
-
-                                        <ImageView
-                                            android:id="@+id/ivRecord"
-                                            android:layout_width="24dp"
-                                            android:layout_height="24dp"
-                                            android:layout_gravity="center"
-                                            android:src="@drawable/ic_record" />
-                                    </FrameLayout>
-
-                                    <TextView
-                                        android:id="@+id/tvRecordLabel"
-                                        android:layout_width="wrap_content"
-                                        android:layout_height="wrap_content"
-                                        android:layout_marginTop="7dp"
-                                        android:text="Record"
-                                        android:textColor="#E6FFFFFF"
-                                        android:textSize="12sp" />
-                                </LinearLayout>
-                            </LinearLayout>
-                        </LinearLayout>
-
-                        <!-- PANEL B: Live In-Sheet DTMF Keypad -->
-                        <LinearLayout
-                            android:id="@+id/sheetKeypadPanel"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:gravity="center_horizontal"
-                            android:orientation="vertical"
-                            android:visibility="gone">
-
-                            <RelativeLayout
-                                android:layout_width="match_parent"
-                                android:layout_height="38dp"
-                                android:layout_marginBottom="10dp"
-                                android:paddingHorizontal="6dp">
-
-                                <TextView
-                                    android:id="@+id/btnKeypadBack"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="match_parent"
-                                    android:layout_alignParentStart="true"
-                                    android:clickable="true"
-                                    android:focusable="true"
-                                    android:fontFamily="sans-serif-medium"
-                                    android:gravity="center_vertical"
-                                    android:text="‹ Back"
-                                    android:textColor="#D9FFFFFF"
-                                    android:textSize="14sp" />
-
-                                <TextView
-                                    android:id="@+id/tvDialedDigits"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="match_parent"
-                                    android:layout_centerInParent="true"
-                                    android:ellipsize="start"
-                                    android:fontFamily="sans-serif-medium"
-                                    android:gravity="center"
-                                    android:letterSpacing="0.08"
-                                    android:maxWidth="180dp"
-                                    android:singleLine="true"
-                                    android:text=""
-                                    android:textColor="#FFFFFF"
-                                    android:textSize="22sp" />
-
-                                <ImageView
-                                    android:id="@+id/btnKeypadBackspace"
-                                    android:layout_width="34dp"
-                                    android:layout_height="match_parent"
-                                    android:layout_alignParentEnd="true"
-                                    android:clickable="true"
-                                    android:focusable="true"
-                                    android:padding="6dp"
-                                    android:src="@drawable/ic_backspace" />
-                            </RelativeLayout>
-
-                            <GridLayout
-                                android:id="@+id/dtmfGrid"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:columnCount="3"
-                                android:useDefaultMargins="true" />
-                        </LinearLayout>
-                    </LinearLayout>
-                </com.example.liquidglass.LiquidGlassView>
-
-                <!-- Floating Bottom Glass Capsule Dock (84dp: Speaker, Mute, More ↑, End Call) -->
                 <com.example.liquidglass.LiquidGlassView
-                    android:id="@+id/inCallGlassDock"
-                    android:layout_width="match_parent"
-                    android:layout_height="84dp"
-                    android:clipChildren="false"
+                    android:id="@+id/btnRemind"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_marginEnd="10dp"
+                    android:layout_weight="1"
+                    android:clickable="true"
+                    android:focusable="true"
                     app:adaptiveTint="true"
                     app:backdropSourceId="@id/callBackdrop"
-                    app:bevelWidth="26dp"
+                    app:bevelWidth="16dp"
                     app:cornerRadius="999dp"
-                    app:dispersionStrength="0.18"
-                    app:glassMaterial="regular"
-                    app:refractionHeight="16dp"
+                    app:dispersionStrength="0.12"
+                    app:glassMaterial="clear"
+                    app:refractionHeight="10dp"
                     app:sensorHighlight="true">
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
                         android:gravity="center"
-                        android:orientation="horizontal"
-                        android:paddingHorizontal="12dp">
+                        android:orientation="horizontal">
 
-                        <FrameLayout
-                            android:layout_width="0dp"
-                            android:layout_height="match_parent"
-                            android:layout_weight="1">
+                        <ImageView
+                            android:layout_width="16dp"
+                            android:layout_height="16dp"
+                            android:layout_marginEnd="6dp"
+                            android:src="@drawable/ic_bell" />
 
-                            <FrameLayout
-                                android:id="@+id/btnSpeaker"
-                                android:layout_width="58dp"
-                                android:layout_height="58dp"
-                                android:layout_gravity="center"
-                                android:background="@drawable/bg_dock_btn_idle"
-                                android:clickable="true"
-                                android:focusable="true">
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="sans-serif-medium"
+                            android:text="Remind"
+                            android:textColor="#FFFFFF"
+                            android:textSize="12.5sp" />
+                    </LinearLayout>
+                </com.example.liquidglass.LiquidGlassView>
 
-                                <ImageView
-                                    android:id="@+id/ivSpeaker"
-                                    android:layout_width="24dp"
-                                    android:layout_height="24dp"
-                                    android:layout_gravity="center"
-                                    android:src="@drawable/ic_speaker" />
-                            </FrameLayout>
-                        </FrameLayout>
+                <com.example.liquidglass.LiquidGlassView
+                    android:id="@+id/btnMessage"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_marginEnd="10dp"
+                    android:layout_weight="1"
+                    android:clickable="true"
+                    android:focusable="true"
+                    app:adaptiveTint="true"
+                    app:backdropSourceId="@id/callBackdrop"
+                    app:bevelWidth="16dp"
+                    app:cornerRadius="999dp"
+                    app:dispersionStrength="0.12"
+                    app:glassMaterial="clear"
+                    app:refractionHeight="10dp"
+                    app:sensorHighlight="true">
 
-                        <FrameLayout
-                            android:layout_width="0dp"
-                            android:layout_height="match_parent"
-                            android:layout_weight="1">
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:gravity="center"
+                        android:orientation="horizontal">
 
-                            <FrameLayout
-                                android:id="@+id/btnMute"
-                                android:layout_width="58dp"
-                                android:layout_height="58dp"
-                                android:layout_gravity="center"
-                                android:background="@drawable/bg_dock_btn_idle"
-                                android:clickable="true"
-                                android:focusable="true">
+                        <ImageView
+                            android:layout_width="16dp"
+                            android:layout_height="16dp"
+                            android:layout_marginEnd="6dp"
+                            android:src="@drawable/ic_message" />
 
-                                <ImageView
-                                    android:id="@+id/ivMute"
-                                    android:layout_width="24dp"
-                                    android:layout_height="24dp"
-                                    android:layout_gravity="center"
-                                    android:src="@drawable/ic_mic_off" />
-                            </FrameLayout>
-                        </FrameLayout>
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="sans-serif-medium"
+                            android:text="Message"
+                            android:textColor="#FFFFFF"
+                            android:textSize="12.5sp" />
+                    </LinearLayout>
+                </com.example.liquidglass.LiquidGlassView>
 
-                        <FrameLayout
-                            android:layout_width="0dp"
-                            android:layout_height="match_parent"
-                            android:layout_weight="1">
+                <com.example.liquidglass.LiquidGlassView
+                    android:id="@+id/btnSilence"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_weight="1"
+                    android:clickable="true"
+                    android:focusable="true"
+                    app:adaptiveTint="true"
+                    app:backdropSourceId="@id/callBackdrop"
+                    app:bevelWidth="16dp"
+                    app:cornerRadius="999dp"
+                    app:dispersionStrength="0.12"
+                    app:glassMaterial="clear"
+                    app:refractionHeight="10dp"
+                    app:sensorHighlight="true">
 
-                            <FrameLayout
-                                android:id="@+id/btnMore"
-                                android:layout_width="58dp"
-                                android:layout_height="58dp"
-                                android:layout_gravity="center"
-                                android:background="@drawable/bg_dock_btn_idle"
-                                android:clickable="true"
-                                android:focusable="true">
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:gravity="center"
+                        android:orientation="horizontal">
 
-                                <ImageView
-                                    android:id="@+id/ivMore"
-                                    android:layout_width="26dp"
-                                    android:layout_height="26dp"
-                                    android:layout_gravity="center"
-                                    android:src="@drawable/ic_more_up" />
-                            </FrameLayout>
-                        </FrameLayout>
+                        <ImageView
+                            android:id="@+id/ivSilence"
+                            android:layout_width="16dp"
+                            android:layout_height="16dp"
+                            android:layout_marginEnd="6dp"
+                            android:src="@drawable/ic_silence" />
 
-                        <FrameLayout
-                            android:layout_width="0dp"
-                            android:layout_height="match_parent"
-                            android:layout_weight="1">
-
-                            <View
-                                android:id="@+id/endHaloRing"
-                                android:layout_width="58dp"
-                                android:layout_height="58dp"
-                                android:layout_gravity="center"
-                                android:background="@drawable/bg_halo_crimson" />
-
-                            <FrameLayout
-                                android:id="@+id/btnEndCall"
-                                android:layout_width="58dp"
-                                android:layout_height="58dp"
-                                android:layout_gravity="center"
-                                android:background="@drawable/bg_circle_decline"
-                                android:clickable="true"
-                                android:elevation="6dp"
-                                android:focusable="true">
-
-                                <ImageView
-                                    android:layout_width="26dp"
-                                    android:layout_height="26dp"
-                                    android:layout_gravity="center"
-                                    android:src="@drawable/ic_call_decline" />
-                            </FrameLayout>
-                        </FrameLayout>
+                        <TextView
+                            android:id="@+id/tvSilence"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="sans-serif-medium"
+                            android:text="Silence"
+                            android:textColor="#FFFFFF"
+                            android:textSize="12.5sp" />
                     </LinearLayout>
                 </com.example.liquidglass.LiquidGlassView>
             </LinearLayout>
-        </androidx.constraintlayout.widget.ConstraintLayout>
 
-        <!-- Glowing Liquid Glass Toast Pill -->
-        <com.example.liquidglass.LiquidGlassView
-            android:id="@+id/callToastPill"
-            android:layout_width="wrap_content"
+            <!-- NEW Split Action Bar: Crimson Decline Glass Orb + Slide-to-Answer Glass Track -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="82dp"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <!-- Independent Crimson Liquid Glass Decline Orb -->
+                <com.example.liquidglass.LiquidGlassView
+                    android:id="@+id/btnDeclineGlass"
+                    android:layout_width="78dp"
+                    android:layout_height="78dp"
+                    android:layout_marginEnd="14dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    app:backdropSourceId="@id/callBackdrop"
+                    app:bevelWidth="24dp"
+                    app:cornerRadius="999dp"
+                    app:dispersionStrength="0.15"
+                    app:glassMaterial="regular"
+                    app:glassTint="#FF3B30"
+                    app:glassTintStrength="0.56"
+                    app:refractionHeight="15dp"
+                    app:sensorHighlight="true">
+
+                    <ImageView
+                        android:layout_width="30dp"
+                        android:layout_height="30dp"
+                        android:layout_gravity="center"
+                        android:src="@drawable/ic_call_decline" />
+                </com.example.liquidglass.LiquidGlassView>
+
+                <!-- Independent Liquid Glass Slide-to-Answer Track (Zero touch conflict!) -->
+                <com.example.liquidglass.LiquidGlassView
+                    android:id="@+id/slideAnswerTrack"
+                    android:layout_width="0dp"
+                    android:layout_height="78dp"
+                    android:layout_weight="1"
+                    android:clipChildren="false"
+                    app:adaptiveTint="true"
+                    app:backdropSourceId="@id/callBackdrop"
+                    app:bevelWidth="24dp"
+                    app:cornerRadius="999dp"
+                    app:dispersionStrength="0.15"
+                    app:glassMaterial="regular"
+                    app:glassTint="#30D158"
+                    app:glassTintStrength="0.18"
+                    app:refractionHeight="15dp"
+                    app:sensorHighlight="true">
+
+                    <FrameLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:padding="7dp">
+
+                        <!-- Shimmering Slide Prompt -->
+                        <TextView
+                            android:id="@+id/tvSlidePrompt"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:fontFamily="sans-serif-medium"
+                            android:gravity="center"
+                            android:letterSpacing="0.03"
+                            android:paddingStart="52dp"
+                            android:text="Slide to answer ››"
+                            android:textColor="#E6FFFFFF"
+                            android:textSize="15sp" />
+
+                        <!-- Draggable Emerald Thumb -->
+                        <FrameLayout
+                            android:id="@+id/slideAcceptThumb"
+                            android:layout_width="64dp"
+                            android:layout_height="64dp"
+                            android:layout_gravity="start|center_vertical"
+                            android:background="@drawable/bg_slide_thumb"
+                            android:clickable="true"
+                            android:focusable="true">
+
+                            <ImageView
+                                android:layout_width="27dp"
+                                android:layout_height="27dp"
+                                android:layout_gravity="center"
+                                android:src="@drawable/ic_call_accept" />
+                        </FrameLayout>
+                    </FrameLayout>
+                </com.example.liquidglass.LiquidGlassView>
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- ============================================================= -->
+        <!-- STATE 2: IN-CALL — EXPANDABLE 3x2 / KEYPAD SHEET + 4-BTN DOCK -->
+        <!-- ============================================================= -->
+        <LinearLayout
+            android:id="@+id/inCallContainer"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_gravity="bottom|center_horizontal"
-            android:layout_marginBottom="136dp"
-            android:alpha="0"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
             android:visibility="gone"
-            app:adaptiveTint="false"
-            app:backdropSourceId="@id/callBackdrop"
-            app:bevelWidth="16dp"
-            app:cornerRadius="999dp"
-            app:dispersionStrength="0.16"
-            app:glassMaterial="regular"
-            app:glassTint="#101827"
-            app:glassTintStrength="0.65"
-            app:refractionHeight="10dp">
+            android:layout_gravity="bottom|center_horizontal">
 
-            <TextView
-                android:id="@+id/tvCallToast"
-                android:layout_width="wrap_content"
+            <!-- Expandable Liquid Glass Sheet -->
+            <com.example.liquidglass.LiquidGlassView
+                android:id="@+id/expandableGlassSheet"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:fontFamily="sans-serif-medium"
-                android:paddingHorizontal="20dp"
-                android:paddingVertical="11dp"
-                android:textColor="#FFFFFF"
-                android:textSize="13.5sp" />
-        </com.example.liquidglass.LiquidGlassView>
-    </FrameLayout>
+                android:layout_marginBottom="14dp"
+                android:visibility="gone"
+                app:adaptiveTint="true"
+                app:backdropSourceId="@id/callBackdrop"
+                app:bevelWidth="26dp"
+                app:cornerRadius="32dp"
+                app:dispersionStrength="0.14"
+                app:glassMaterial="regular"
+                app:refractionHeight="15dp"
+                app:sensorHighlight="true">
 
-    <!-- Expanding lower-edge luminous sweep -->
-    <View
-        android:id="@+id/callMorphEdgeSweep"
-        android:layout_width="match_parent"
-        android:layout_height="3dp"
-        android:background="@drawable/bg_lower_border_cue"
-        android:visibility="gone" />
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical"
+                    android:paddingHorizontal="18dp"
+                    android:paddingTop="12dp"
+                    android:paddingBottom="20dp">
+
+                    <View
+                        android:layout_width="38dp"
+                        android:layout_height="4dp"
+                        android:layout_marginBottom="16dp"
+                        android:background="@drawable/bg_sheet_handle" />
+
+                    <!-- PANEL A: 3x2 Call Controls -->
+                    <LinearLayout
+                        android:id="@+id/sheetControlsGrid"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical">
+
+                        <!-- Row 1: Record (1st pos), Audio, Add Call -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="14dp"
+                            android:gravity="center"
+                            android:orientation="horizontal">
+
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:gravity="center"
+                                android:orientation="vertical">
+                                <FrameLayout
+                                    android:id="@+id/btnRecord"
+                                    android:layout_width="56dp"
+                                    android:layout_height="56dp"
+                                    android:background="@drawable/bg_dock_btn_idle"
+                                    android:clickable="true"
+                                    android:focusable="true">
+                                    <ImageView
+                                        android:id="@+id/ivRecord"
+                                        android:layout_width="24dp"
+                                        android:layout_height="24dp"
+                                        android:layout_gravity="center"
+                                        android:src="@drawable/ic_record"
+                                        android:contentDescription="Record" />
+                                </FrameLayout>
+                                <TextView
+                                    android:id="@+id/tvRecord"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="6dp"
+                                    android:text="Record"
+                                    android:textColor="#CCFFFFFF"
+                                    android:textSize="11sp" />
+                            </LinearLayout>
+
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:gravity="center"
+                                android:orientation="vertical">
+                                <FrameLayout
+                                    android:id="@+id/btnBluetooth"
+                                    android:layout_width="56dp"
+                                    android:layout_height="56dp"
+                                    android:background="@drawable/bg_dock_btn_idle"
+                                    android:clickable="true"
+                                    android:focusable="true">
+                                    <ImageView
+                                        android:id="@+id/ivBluetooth"
+                                        android:layout_width="24dp"
+                                        android:layout_height="24dp"
+                                        android:layout_gravity="center"
+                                        android:src="@drawable/ic_bluetooth"
+                                        android:contentDescription="Audio" />
+                                </FrameLayout>
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="6dp"
+                                    android:text="Audio"
+                                    android:textColor="#CCFFFFFF"
+                                    android:textSize="11sp" />
+                            </LinearLayout>
+
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:gravity="center"
+                                android:orientation="vertical">
+                                <FrameLayout
+                                    android:id="@+id/btnAddCall"
+                                    android:layout_width="56dp"
+                                    android:layout_height="56dp"
+                                    android:background="@drawable/bg_dock_btn_idle"
+                                    android:clickable="true"
+                                    android:focusable="true">
+                                    <ImageView
+                                        android:layout_width="24dp"
+                                        android:layout_height="24dp"
+                                        android:layout_gravity="center"
+                                        android:src="@drawable/ic_add_call"
+                                        android:contentDescription="Add Call" />
+                                </FrameLayout>
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="6dp"
+                                    android:text="Add Call"
+                                    android:textColor="#CCFFFFFF"
+                                    android:textSize="11sp" />
+                            </LinearLayout>
+                        </LinearLayout>
+
+                        <!-- Row 2: Video, Hold, Keypad (last pos) -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center"
+                            android:orientation="horizontal">
+
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:gravity="center"
+                                android:orientation="vertical">
+                                <FrameLayout
+                                    android:id="@+id/btnVideo"
+                                    android:layout_width="56dp"
+                                    android:layout_height="56dp"
+                                    android:background="@drawable/bg_dock_btn_idle"
+                                    android:clickable="true"
+                                    android:focusable="true">
+                                    <ImageView
+                                        android:layout_width="24dp"
+                                        android:layout_height="24dp"
+                                        android:layout_gravity="center"
+                                        android:src="@drawable/ic_video"
+                                        android:contentDescription="Video" />
+                                </FrameLayout>
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="6dp"
+                                    android:text="Video"
+                                    android:textColor="#CCFFFFFF"
+                                    android:textSize="11sp" />
+                            </LinearLayout>
+
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:gravity="center"
+                                android:orientation="vertical">
+                                <FrameLayout
+                                    android:id="@+id/btnHold"
+                                    android:layout_width="56dp"
+                                    android:layout_height="56dp"
+                                    android:background="@drawable/bg_dock_btn_idle"
+                                    android:clickable="true"
+                                    android:focusable="true">
+                                    <ImageView
+                                        android:id="@+id/ivHold"
+                                        android:layout_width="24dp"
+                                        android:layout_height="24dp"
+                                        android:layout_gravity="center"
+                                        android:src="@drawable/ic_hold"
+                                        android:contentDescription="Hold" />
+                                </FrameLayout>
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="6dp"
+                                    android:text="Hold"
+                                    android:textColor="#CCFFFFFF"
+                                    android:textSize="11sp" />
+                            </LinearLayout>
+
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:gravity="center"
+                                android:orientation="vertical">
+                                <FrameLayout
+                                    android:id="@+id/btnKeypad"
+                                    android:layout_width="56dp"
+                                    android:layout_height="56dp"
+                                    android:background="@drawable/bg_dock_btn_idle"
+                                    android:clickable="true"
+                                    android:focusable="true">
+                                    <ImageView
+                                        android:layout_width="24dp"
+                                        android:layout_height="24dp"
+                                        android:layout_gravity="center"
+                                        android:src="@drawable/ic_keypad"
+                                        android:contentDescription="Keypad" />
+                                </FrameLayout>
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="6dp"
+                                    android:text="Keypad"
+                                    android:textColor="#CCFFFFFF"
+                                    android:textSize="11sp" />
+                            </LinearLayout>
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <!-- PANEL B: Live In-Sheet DTMF Keypad -->
+                    <LinearLayout
+                        android:id="@+id/sheetKeypadPanel"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_horizontal"
+                        android:orientation="vertical"
+                        android:visibility="gone">
+
+                        <RelativeLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="38dp"
+                            android:layout_marginBottom="10dp"
+                            android:paddingHorizontal="6dp">
+
+                            <TextView
+                                android:id="@+id/btnKeypadBack"
+                                android:layout_width="wrap_content"
+                                android:layout_height="match_parent"
+                                android:layout_alignParentStart="true"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:fontFamily="sans-serif-medium"
+                                android:gravity="center_vertical"
+                                android:text="‹ Back"
+                                android:textColor="#CCFFFFFF"
+                                android:textSize="14sp" />
+
+                            <TextView
+                                android:id="@+id/tvDialedDigits"
+                                android:layout_width="wrap_content"
+                                android:layout_height="match_parent"
+                                android:layout_centerInParent="true"
+                                android:ellipsize="start"
+                                android:fontFamily="sans-serif-medium"
+                                android:gravity="center"
+                                android:letterSpacing="0.08"
+                                android:maxWidth="180dp"
+                                android:singleLine="true"
+                                android:text=""
+                                android:textColor="#FFFFFF"
+                                android:textSize="22sp" />
+
+                            <ImageView
+                                android:id="@+id/btnKeypadBackspace"
+                                android:layout_width="34dp"
+                                android:layout_height="match_parent"
+                                android:layout_alignParentEnd="true"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:padding="6dp"
+                                android:src="@drawable/ic_backspace" />
+                        </RelativeLayout>
+
+                        <GridLayout
+                            android:id="@+id/dtmfGrid"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:columnCount="3"
+                            android:useDefaultMargins="true" />
+                    </LinearLayout>
+                </LinearLayout>
+            </com.example.liquidglass.LiquidGlassView>
+
+            <!-- Floating Bottom Glass Capsule Dock (4 Main Controls) -->
+            <com.example.liquidglass.LiquidGlassView
+                android:id="@+id/inCallGlassDock"
+                android:layout_width="match_parent"
+                android:layout_height="84dp"
+                android:clipChildren="false"
+                app:adaptiveTint="true"
+                app:backdropSourceId="@id/callBackdrop"
+                app:bevelWidth="26dp"
+                app:cornerRadius="999dp"
+                app:dispersionStrength="0.15"
+                app:glassMaterial="regular"
+                app:refractionHeight="16dp"
+                app:sensorHighlight="true">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="12dp">
+
+                    <!-- 1. Left: End Call (Red) -->
+                    <FrameLayout
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1">
+
+                        <FrameLayout
+                            android:id="@+id/btnEndCall"
+                            android:layout_width="58dp"
+                            android:layout_height="58dp"
+                            android:layout_gravity="center"
+                            android:background="@drawable/bg_circle_decline"
+                            android:clickable="true"
+                            android:focusable="true">
+
+                            <ImageView
+                                android:layout_width="26dp"
+                                android:layout_height="26dp"
+                                android:layout_gravity="center"
+                                android:src="@drawable/ic_call_decline" />
+                        </FrameLayout>
+                    </FrameLayout>
+
+                    <!-- 2. Speaker -->
+                    <FrameLayout
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1">
+
+                        <FrameLayout
+                            android:id="@+id/btnSpeaker"
+                            android:layout_width="58dp"
+                            android:layout_height="58dp"
+                            android:layout_gravity="center"
+                            android:background="@drawable/bg_dock_btn_idle"
+                            android:clickable="true"
+                            android:focusable="true">
+
+                            <ImageView
+                                android:id="@+id/ivSpeaker"
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
+                                android:layout_gravity="center"
+                                android:src="@drawable/ic_speaker" />
+                        </FrameLayout>
+                    </FrameLayout>
+
+                    <!-- 3. Mute -->
+                    <FrameLayout
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1">
+
+                        <FrameLayout
+                            android:id="@+id/btnMute"
+                            android:layout_width="58dp"
+                            android:layout_height="58dp"
+                            android:layout_gravity="center"
+                            android:background="@drawable/bg_dock_btn_idle"
+                            android:clickable="true"
+                            android:focusable="true">
+
+                            <ImageView
+                                android:id="@+id/ivMute"
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
+                                android:layout_gravity="center"
+                                android:src="@drawable/ic_mic_off" />
+                        </FrameLayout>
+                    </FrameLayout>
+
+                    <!-- 4. Right: Arrow (Expand Sheet) -->
+                    <FrameLayout
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1">
+
+                        <FrameLayout
+                            android:id="@+id/btnMore"
+                            android:layout_width="58dp"
+                            android:layout_height="58dp"
+                            android:layout_gravity="center"
+                            android:background="@drawable/bg_dock_btn_idle"
+                            android:clickable="true"
+                            android:focusable="true">
+
+                            <ImageView
+                                android:id="@+id/ivMore"
+                                android:layout_width="26dp"
+                                android:layout_height="26dp"
+                                android:layout_gravity="center"
+                                android:src="@drawable/ic_more_up" />
+                        </FrameLayout>
+                    </FrameLayout>
+                </LinearLayout>
+            </com.example.liquidglass.LiquidGlassView>
+        </LinearLayout>
+
+    </FrameLayout>
+    </FrameLayout>
 </FrameLayout>

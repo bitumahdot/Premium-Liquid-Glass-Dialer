@@ -1,5 +1,7 @@
 package com.my.dialer.ui.components.liquid
 
+import android.graphics.RuntimeShader
+import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.VisibilityThreshold
@@ -11,17 +13,15 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.util.fastCoerceIn
-import com.kyant.backdrop.RuntimeShader
-import com.kyant.backdrop.asComposeShader
-import com.kyant.backdrop.isRuntimeShaderSupported
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /**
- * Interactive touch-tracking specular sheen shader adapted from Kyant0/AndroidLiquidGlass.
- * Uses AGSL RuntimeShader on Android 13+ (API 33+) with smooth additive glow fallback on API 26-32.
+ * Interactive touch-tracking specular sheen shader using framework AGSL RuntimeShader
+ * on Android 13+ (API 33+) with smooth additive glow fallback on API 26-32.
  */
 class InteractiveHighlight(
     val animationScope: CoroutineScope,
@@ -37,7 +37,7 @@ class InteractiveHighlight(
     val pressProgress: Float get() = pressProgressAnimation.value
     val offset: Offset get() = positionAnimation.value - startPosition
 
-    private val shader = if (isRuntimeShaderSupported()) {
+    private val shader: Any? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         RuntimeShader(
             """
 uniform float2 size;
@@ -58,24 +58,22 @@ half4 main(float2 coord) {
     val modifier: Modifier = Modifier.drawWithContent {
         val progress = pressProgressAnimation.value
         if (progress > 0f && size.width > 0f && size.height > 0f) {
-            if (shader != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shader is RuntimeShader) {
                 drawRect(
                     Color.White.copy(alpha = 0.09f * progress),
                     blendMode = BlendMode.Plus
                 )
-                shader.apply {
-                    val pos = position(size, positionAnimation.value)
-                    setFloatUniform("size", size.width, size.height)
-                    setColorUniform("color", Color.White.copy(alpha = 0.22f * progress))
-                    setFloatUniform("radius", size.minDimension * 1.6f)
-                    setFloatUniform(
-                        "position",
-                        pos.x.fastCoerceIn(0f, size.width),
-                        pos.y.fastCoerceIn(0f, size.height)
-                    )
-                }
+                val pos = position(size, positionAnimation.value)
+                shader.setFloatUniform("size", size.width, size.height)
+                shader.setColorUniform("color", Color.White.copy(alpha = 0.22f * progress).toArgb())
+                shader.setFloatUniform("radius", size.minDimension * 1.6f)
+                shader.setFloatUniform(
+                    "position",
+                    pos.x.fastCoerceIn(0f, size.width),
+                    pos.y.fastCoerceIn(0f, size.height)
+                )
                 drawRect(
-                    ShaderBrush(shader.asComposeShader()),
+                    ShaderBrush(shader),
                     blendMode = BlendMode.Plus
                 )
             } else {

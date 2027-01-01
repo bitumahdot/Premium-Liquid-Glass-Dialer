@@ -61,15 +61,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kyant.backdrop.Backdrop
+import com.example.liquidglass.GlassMaterial
 import com.my.dialer.R
 import com.my.dialer.data.DialerFormatter
 import com.my.dialer.telecom.TelecomHelper
 import com.my.dialer.ui.components.GlassAvatar
 import com.my.dialer.ui.components.LiquidGlassIconButton
 import com.my.dialer.ui.components.liquid.InteractiveHighlight
-import com.my.dialer.ui.theme.DialerGlassStyles.liquidGlassCircle
-import com.my.dialer.ui.theme.DialerGlassStyles.liquidGlassSurface
+import com.my.dialer.ui.components.liquid.QweaBackdrop
+import com.my.dialer.ui.components.liquid.QweaGlassBox
 import com.my.dialer.ui.theme.LocalDialerGlass
 import com.my.dialer.ui.viewmodel.DialerUiState
 import kotlin.math.abs
@@ -88,15 +88,15 @@ private val keypadRows = listOf(
 )
 
 /**
- * Crash-free Liquid Glass Keypad powered by Kyant0/AndroidLiquidGlass Backdrop 2.0.2.
- * All 12 keys sample the sibling `bgBackdrop` (zero self-layer recursion!) with real lens
- * refraction, chromatic aberration, specular edge highlight, and interactive jelly stretch sheen.
+ * Crash-free Liquid Glass Keypad powered by QWEA0/Liquid-Glass-Android v2.0.11.
+ * All 12 keys sample the sibling `QweaBackdrop` (zero self-layer recursion!) with real SDF lens
+ * refraction, chromatic dispersion, edge highlight, and interactive jelly stretch sheen.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun KeypadScreen(
     state: DialerUiState,
-    backdrop: Backdrop,
+    backdrop: QweaBackdrop?,
     onAppendDigit: (String) -> Unit,
     onSetNumber: (String) -> Unit,
     onBackspace: () -> Unit,
@@ -172,20 +172,25 @@ fun KeypadScreen(
                                 reverseLayout = true
                             ) {
                                 items(state.dialerMatches, key = { "${it.id}_${it.phone}" }) { match ->
-                                    Row(
+                                    QweaGlassBox(
+                                        backdrop = backdrop,
+                                        cornerRadius = 18.dp,
+                                        material = GlassMaterial.REGULAR,
+                                        tintColor = palette.surfaceGlass,
+                                        tintStrength = if (palette.isDark) 0.56f else 0.72f,
+                                        bevelWidth = 10.dp,
+                                        refractionHeight = 8.dp,
+                                        dispersionStrength = 0.06f,
+                                        blurAmount = 14f,
+                                        enableShadow = false,
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .animateItem()
-                                            .liquidGlassSurface(
-                                                backdrop = backdrop,
-                                                palette = palette,
-                                                shape = RoundedCornerShape(18.dp),
-                                                blurRadius = 8.dp,
-                                                lensHeight = 10.dp,
-                                                lensAmount = 14.dp,
-                                                shadowRadius = 6.dp
-                                            )
                                             .clickable { onSetNumber(match.phone) }
+                                    ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
                                             .padding(horizontal = 12.dp, vertical = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
@@ -216,6 +221,7 @@ fun KeypadScreen(
                                                 .clickable { onCall(match.name, match.phone, match.photoUri) }
                                                 .padding(6.dp)
                                         )
+                                    }
                                     }
                                 }
                             }
@@ -274,7 +280,7 @@ fun KeypadScreen(
 
         Spacer(Modifier.height(10.dp))
 
-        // Liquid Glass Keypad Grid (Kyant0 Backdrop + InteractiveHighlight jelly physics)
+        // Liquid Glass Keypad Grid (QWEA0 LiquidGlassView + InteractiveHighlight jelly physics)
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             keypadRows.forEach { row ->
                 Row(
@@ -394,21 +400,23 @@ fun KeypadScreen(
                         animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.6f),
                         label = "backspaceScale"
                     )
-                    Box(
+                    QweaGlassBox(
+                        backdrop = backdrop,
+                        isCapsule = true,
+                        material = GlassMaterial.CLEAR,
+                        tintColor = palette.surfaceGlass,
+                        tintStrength = if (palette.isDark) 0.44f else 0.68f,
+                        bevelWidth = 10.dp,
+                        refractionHeight = 8.dp,
+                        dispersionStrength = 0.08f,
+                        blurAmount = 10f,
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .size(50.dp)
                             .graphicsLayer {
                                 scaleX = bsScale
                                 scaleY = bsScale
                             }
-                            .liquidGlassCircle(
-                                backdrop = backdrop,
-                                palette = palette,
-                                surfaceColor = palette.surfaceGlass,
-                                blurRadius = 6.dp,
-                                lensHeight = 10.dp,
-                                lensAmount = 16.dp
-                            )
                             .combinedClickable(
                                 interactionSource = bsInteraction,
                                 indication = null,
@@ -422,8 +430,7 @@ fun KeypadScreen(
                                     onClear()
                                 }
                             )
-                            .semantics { contentDescription = "Delete digit, hold to clear" },
-                        contentAlignment = Alignment.Center
+                            .semantics { contentDescription = "Delete digit, hold to clear" }
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_backspace),
@@ -442,7 +449,7 @@ fun KeypadScreen(
 @Composable
 private fun LiquidKeypadButton(
     spec: KeypadSpec,
-    backdrop: Backdrop,
+    backdrop: QweaBackdrop?,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -457,7 +464,17 @@ private fun LiquidKeypadButton(
         label = "keyScale_${spec.digit}"
     )
 
-    Box(
+    QweaGlassBox(
+        backdrop = backdrop,
+        isCapsule = true,
+        material = GlassMaterial.CLEAR,
+        tintColor = if (pressed) palette.keypadPressed else palette.keypadSurface,
+        tintStrength = if (pressed) 0.72f else if (palette.isDark) 0.44f else 0.68f,
+        bevelWidth = 14.dp,
+        refractionHeight = 11.dp,
+        dispersionStrength = 0.12f,
+        blurAmount = 12f,
+        contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(76.dp)
             .graphicsLayer {
@@ -472,15 +489,6 @@ private fun LiquidKeypadButton(
                 scaleX = pressScale + 0.05f * p + stretch * abs(cos(angle))
                 scaleY = pressScale + 0.05f * p + stretch * abs(sin(angle))
             }
-            .liquidGlassCircle(
-                backdrop = backdrop,
-                palette = palette,
-                surfaceColor = if (pressed) palette.keypadPressed else palette.keypadSurface,
-                blurRadius = 6.dp,
-                lensHeight = 14.dp,
-                lensAmount = 22.dp,
-                shadowRadius = 10.dp
-            )
             .then(highlight.modifier)
             .then(highlight.gestureModifier)
             .combinedClickable(
@@ -492,8 +500,7 @@ private fun LiquidKeypadButton(
             )
             .semantics {
                 contentDescription = if (spec.letters.isNotEmpty()) "${spec.digit} ${spec.letters}" else spec.digit
-            },
-        contentAlignment = Alignment.Center
+            }
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(

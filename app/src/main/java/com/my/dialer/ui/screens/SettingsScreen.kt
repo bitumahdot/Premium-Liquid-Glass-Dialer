@@ -38,7 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kyant.backdrop.Backdrop
+import com.my.dialer.ui.components.liquid.QweaBackdrop
 import com.my.dialer.R
 import com.my.dialer.data.ThemeMode
 import com.my.dialer.ui.components.GlassAvatar
@@ -53,7 +53,7 @@ import com.my.dialer.ui.viewmodel.DialerUiState
 @Composable
 fun SettingsScreen(
     state: DialerUiState,
-    backdrop: Backdrop,
+    backdrop: QweaBackdrop?,
     onRequestDefaultDialer: () -> Unit,
     onOpenOverlayPermission: () -> Unit,
     onOpenFullScreenIntentSettings: () -> Unit,
@@ -406,9 +406,10 @@ fun SettingsScreen(
             )
             Spacer(Modifier.height(14.dp))
             LiquidSlider(
-                value = sliderVal,
+                value = { sliderVal },
                 onValueChange = { sliderVal = it },
                 valueRange = 40f..180f,
+                visibilityThreshold = 0.5f,
                 backdrop = backdrop,
                 modifier = Modifier.padding(horizontal = 4.dp)
             )
@@ -551,7 +552,7 @@ fun SettingsScreen(
     if (showAboutDialog) {
         GlassDialogFrame(title = "Premium Dialer", onDismiss = { showAboutDialog = false }) {
             Text(
-                text = "iOS-inspired Dialer powered by Jetpack Compose and Kyant0/AndroidLiquidGlass (Backdrop 2.0.2).\n\nIncoming & Active Call UI restored from NewProject20 design with full Popup ↔ Fullscreen shared morph transitions and launcher/exit animations.\n\nPackage: com.my.dialer • v2.0.0",
+                text = "iOS-inspired Dialer powered entirely by QWEA0/Liquid-Glass-Android (v2.0.11).\n\nIncoming & Active Call UI connected directly from the attached Dialer zip design.\n\nPackage: com.my.dialer • v2.0.0",
                 style = MaterialTheme.typography.bodyMedium,
                 color = palette.textSecondary
             )
@@ -667,7 +668,7 @@ private fun IosSettingsToggleRow(
     badgeColor: Color,
     title: String,
     checked: Boolean,
-    backdrop: Backdrop,
+    backdrop: QweaBackdrop?,
     onCheckedChange: (Boolean) -> Unit
 ) {
     val palette = LocalDialerGlass.current

@@ -1,12 +1,10 @@
 package com.my.dialer.ui.components
 
-import android.graphics.Bitmap
-import android.net.Uri
-import android.widget.VideoView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.EaseInOutSine
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -21,7 +19,6 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -34,6 +31,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -61,6 +59,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,7 +67,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -79,6 +77,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -91,21 +90,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.kyant.backdrop.Backdrop
-import com.kyant.shapes.Capsule
+import com.example.liquidglass.GlassMaterial
 import com.my.dialer.R
 import com.my.dialer.data.DialerTab
 import com.my.dialer.data.ImageLoader
 import com.my.dialer.ui.components.liquid.InteractiveHighlight
 import com.my.dialer.ui.components.liquid.LiquidBottomTab
 import com.my.dialer.ui.components.liquid.LiquidBottomTabs
-import com.my.dialer.ui.theme.DialerGlassStyles.liquidGlassCircle
-import com.my.dialer.ui.theme.DialerGlassStyles.liquidGlassModal
-import com.my.dialer.ui.theme.DialerGlassStyles.liquidGlassSurface
+import com.my.dialer.ui.components.liquid.QweaBackdrop
+import com.my.dialer.ui.components.liquid.QweaCapsuleShape
+import com.my.dialer.ui.components.liquid.QweaGlassBox
 import com.my.dialer.ui.theme.LocalDialerGlass
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -115,18 +109,18 @@ import kotlin.math.sin
 import kotlin.math.tanh
 
 /**
- * In-window modal overlay state so Glass dialogs & action sheets can genuinely refract
- * and blur the live Activity content behind them (avoiding separate-Window Dialog black/flat backdrops).
+ * In-window modal overlay state so QWEA0 Liquid Glass dialogs & action sheets can
+ * refract the live Activity backdrop behind them with smooth spring animations.
  */
 class GlassModalHost {
-    var activeContent by mutableStateOf<(@Composable (Backdrop, () -> Unit) -> Unit)?>(null)
+    var activeContent by mutableStateOf<(@Composable (QweaBackdrop?, () -> Unit) -> Unit)?>(null)
         private set
     var isVisible by mutableStateOf(false)
         private set
     private var activeOwner: Any? = null
     private var dismissCallback: (() -> Unit)? = null
 
-    fun show(owner: Any, onDismiss: () -> Unit, content: @Composable (Backdrop, () -> Unit) -> Unit) {
+    fun show(owner: Any, onDismiss: () -> Unit, content: @Composable (QweaBackdrop?, () -> Unit) -> Unit) {
         activeOwner = owner
         dismissCallback = onDismiss
         activeContent = content
@@ -157,139 +151,16 @@ class GlassModalHost {
 val LocalGlassModalHost = compositionLocalOf<GlassModalHost?> { null }
 
 /**
- * Luminous animated Liquid Glass aurora backdrop supporting custom image or looping video wallpaper.
- * Soft drifting color orbs create unmistakable optical refraction, chromatic dispersion, and depth
- * through every Kyant0/AndroidLiquidGlass lens surface.
- */
-@Composable
-fun AmbientLiquidBackdrop(
-    customBgUri: String?,
-    isVideo: Boolean,
-    modifier: Modifier = Modifier
-) {
-    val palette = LocalDialerGlass.current
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-
-    Box(modifier = modifier.fillMaxSize()) {
-        // Static GPU-cached iOS 26 aurora gradient (eliminates 120Hz continuous blur re-rasterization lag!)
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(palette.ambientTop, palette.ambientMid, palette.ambientBottom)
-                )
-            )
-            // Upper-left luminous sapphire bloom
-            val cA = Offset(size.width * 0.16f, size.height * 0.12f)
-            val rA = size.maxDimension * 0.56f
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(palette.ambientAccentA, Color.Transparent),
-                    center = cA,
-                    radius = rA
-                ),
-                center = cA,
-                radius = rA
-            )
-            // Mid-right indigo-violet bloom behind keypad & lists
-            val cB = Offset(size.width * 0.86f, size.height * 0.58f)
-            val rB = size.maxDimension * 0.54f
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(palette.ambientAccentB, Color.Transparent),
-                    center = cB,
-                    radius = rB
-                ),
-                center = cB,
-                radius = rB
-            )
-            // Lower cyan refraction bloom behind floating Liquid Glass tab bar
-            val cC = Offset(size.width * 0.36f, size.height * 0.90f)
-            val rC = size.maxDimension * 0.48f
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(palette.ambientAccentC, Color.Transparent),
-                    center = cC,
-                    radius = rC
-                ),
-                center = cC,
-                radius = rC
-            )
-        }
-
-        if (!customBgUri.isNullOrBlank()) {
-            if (isVideo) {
-                var videoViewRef by remember { mutableStateOf<VideoView?>(null) }
-                DisposableEffect(lifecycleOwner, customBgUri) {
-                    val observer = LifecycleEventObserver { _, event ->
-                        when (event) {
-                            Lifecycle.Event.ON_RESUME -> runCatching { videoViewRef?.start() }
-                            Lifecycle.Event.ON_PAUSE -> runCatching { videoViewRef?.pause() }
-                            Lifecycle.Event.ON_DESTROY -> runCatching { videoViewRef?.stopPlayback() }
-                            else -> Unit
-                        }
-                    }
-                    lifecycleOwner.lifecycle.addObserver(observer)
-                    onDispose {
-                        lifecycleOwner.lifecycle.removeObserver(observer)
-                        runCatching { videoViewRef?.stopPlayback() }
-                        videoViewRef = null
-                    }
-                }
-                AndroidView(
-                    modifier = Modifier.fillMaxSize(),
-                    factory = { ctx ->
-                        VideoView(ctx).apply {
-                            setOnPreparedListener { mp ->
-                                mp.isLooping = true
-                                mp.setVolume(0f, 0f)
-                                start()
-                            }
-                            setOnErrorListener { _, _, _ -> true }
-                            videoViewRef = this
-                        }
-                    },
-                    update = { vv ->
-                        videoViewRef = vv
-                        val parsed = runCatching { Uri.parse(customBgUri) }.getOrNull()
-                        if (parsed != null && vv.tag != customBgUri) {
-                            vv.tag = customBgUri
-                            runCatching { vv.setVideoURI(parsed) }
-                        }
-                    }
-                )
-            } else {
-                var bitmap by remember(customBgUri) { mutableStateOf<Bitmap?>(null) }
-                LaunchedEffect(customBgUri) {
-                    bitmap = ImageLoader.loadDownsampled(context, customBgUri, 1280)
-                }
-                bitmap?.let { bmp ->
-                    Image(
-                        bitmap = bmp.asImageBitmap(),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(if (palette.isDark) Color(0x6E080B12) else Color(0x62F3F7FD))
-            )
-        }
-    }
-}
-
-/**
  * High-FPS frosted Liquid Glass row card with tactile spring press & elastic swipe-to-call reveal.
+ * Pass [backdrop] only for non-scrolling / low-count cards so QWEA0 stays buttery smooth on 120Hz lists.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun GlassRowCard(
     modifier: Modifier = Modifier,
-    backdrop: Backdrop? = null,
+    backdrop: QweaBackdrop? = null,
     shape: Shape = RoundedCornerShape(22.dp),
+    cornerRadius: Dp = 22.dp,
     swipeEnabled: Boolean = false,
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
@@ -341,6 +212,20 @@ fun GlassRowCard(
         }
     } else Modifier
 
+    val cardClickModifier = if (onClick != null || onLongClick != null) {
+        Modifier.combinedClickable(
+            interactionSource = interactionSource,
+            indication = null,
+            onClick = { onClick?.invoke() },
+            onLongClick = onLongClick?.let { cb ->
+                {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    cb()
+                }
+            }
+        )
+    } else Modifier
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -389,89 +274,84 @@ fun GlassRowCard(
             }
         }
 
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .offset { IntOffset(animatedDragX.roundToInt(), 0) }
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
-                .then(
-                    if (backdrop != null) {
-                        Modifier.liquidGlassSurface(
-                            backdrop = backdrop,
-                            palette = palette,
-                            shape = shape,
-                            blurRadius = 8.dp,
-                            lensHeight = 10.dp,
-                            lensAmount = 16.dp,
-                            shadowRadius = 8.dp
-                        )
-                    } else {
-                        Modifier
-                            .clip(shape)
-                            .background(palette.surfaceGlass)
-                            .border(0.9.dp, palette.cardBorderBrush, shape)
+        if (backdrop != null) {
+            QweaGlassBox(
+                backdrop = backdrop,
+                cornerRadius = cornerRadius,
+                material = GlassMaterial.REGULAR,
+                tintColor = palette.surfaceGlass,
+                tintStrength = if (palette.isDark) 0.56f else 0.72f,
+                bevelWidth = 12.dp,
+                refractionHeight = 8.dp,
+                dispersionStrength = 0.08f,
+                blurAmount = 14f,
+                enableShadow = false,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .offset { IntOffset(animatedDragX.roundToInt(), 0) }
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
                     }
-                )
-                .then(
-                    if (onClick != null || onLongClick != null) {
-                        Modifier.combinedClickable(
-                            interactionSource = interactionSource,
-                            indication = null,
-                            onClick = { onClick?.invoke() },
-                            onLongClick = onLongClick?.let { cb ->
-                                {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    cb()
-                                }
-                            }
-                        )
-                    } else Modifier
-                ),
-            content = content
-        )
+                    .then(cardClickModifier),
+                content = content
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .offset { IntOffset(animatedDragX.roundToInt(), 0) }
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    .clip(shape)
+                    .background(palette.surfaceGlass)
+                    .border(0.9.dp, palette.cardBorderBrush, shape)
+                    .then(cardClickModifier),
+                content = content
+            )
+        }
     }
 }
 
 /**
- * True Kyant0/AndroidLiquidGlass hero card with optical lens refraction & chromatic dispersion.
+ * Genuine QWEA0/Liquid-Glass-Android v2.0.11 hero panel with SDF refraction, bevel & dispersion.
  */
 @Composable
 fun LiquidGlassPanel(
-    backdrop: Backdrop,
+    backdrop: QweaBackdrop?,
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 28.dp,
     tintColor: Color = Color.Unspecified,
     content: @Composable BoxScope.() -> Unit
 ) {
     val palette = LocalDialerGlass.current
-    Box(
-        modifier = modifier.liquidGlassSurface(
-            backdrop = backdrop,
-            palette = palette,
-            shape = RoundedCornerShape(cornerRadius),
-            blurRadius = 12.dp,
-            lensHeight = 18.dp,
-            lensAmount = 24.dp,
-            tintColor = tintColor,
-            surfaceColor = palette.surfaceGlass,
-            shadowRadius = 18.dp,
-            innerShadowAlpha = 0.12f
-        ),
+    val resolvedTint = if (tintColor != Color.Unspecified) tintColor else palette.surfaceGlass
+    QweaGlassBox(
+        backdrop = backdrop,
+        cornerRadius = cornerRadius,
+        material = GlassMaterial.REGULAR,
+        tintColor = resolvedTint,
+        tintStrength = if (tintColor != Color.Unspecified) 0.36f else if (palette.isDark) 0.58f else 0.74f,
+        bevelWidth = 16.dp,
+        refractionHeight = 12.dp,
+        dispersionStrength = 0.12f,
+        blurAmount = 18f,
+        edgeHighlightOpacity = 0.90f,
+        modifier = modifier,
         content = content
     )
 }
 
 /**
- * Interactive Liquid Glass circular icon button with touch-tracking jelly stretch & lens refraction.
+ * Interactive QWEA0 Liquid Glass circular icon button with touch-tracking jelly stretch & specular sheen.
  */
 @Composable
 fun LiquidGlassIconButton(
     iconRes: Int,
     contentDescription: String,
-    backdrop: Backdrop? = null,
+    backdrop: QweaBackdrop? = null,
     size: Dp = 42.dp,
     iconSize: Dp = 20.dp,
     tint: Color = LocalDialerGlass.current.textPrimary,
@@ -491,75 +371,91 @@ fun LiquidGlassIconButton(
     )
     val bg = containerTint ?: palette.surfaceGlassElevated
 
-    Box(
-        modifier = modifier
-            .size(size)
-            .then(
-                if (backdrop != null && containerTint == null) {
-                    Modifier
-                        .graphicsLayer {
-                            val w = size.toPx().coerceAtLeast(1f)
-                            val p = interactiveHighlight.pressProgress
-                            val baseScale = 1f + 0.08f * p
-                            val offset = interactiveHighlight.offset
-                            val maxOff = w * 0.6f
-                            translationX = maxOff * tanh(0.06f * offset.x / maxOff)
-                            translationY = maxOff * tanh(0.06f * offset.y / maxOff)
-                            val angle = atan2(offset.y, offset.x)
-                            val stretch = 0.08f * (abs(offset.x) + abs(offset.y)) / w
-                            scaleX = baseScale + stretch * abs(cos(angle))
-                            scaleY = baseScale + stretch * abs(sin(angle))
-                        }
-                        .liquidGlassCircle(
-                            backdrop = backdrop,
-                            palette = palette,
-                            surfaceColor = bg,
-                            blurRadius = 6.dp,
-                            lensHeight = 11.dp,
-                            lensAmount = 18.dp,
-                            shadowRadius = 8.dp
-                        )
-                        .then(interactiveHighlight.modifier)
-                        .then(interactiveHighlight.gestureModifier)
-                } else {
-                    Modifier
-                        .graphicsLayer {
-                            scaleX = fallbackScale
-                            scaleY = fallbackScale
-                        }
-                        .clip(CircleShape)
-                        .background(bg)
-                        .border(0.85.dp, palette.cardBorderBrush, CircleShape)
+    if (backdrop != null && containerTint == null) {
+        QweaGlassBox(
+            backdrop = backdrop,
+            isCapsule = true,
+            material = GlassMaterial.CLEAR,
+            tintColor = bg,
+            tintStrength = if (palette.isDark) 0.44f else 0.68f,
+            bevelWidth = 11.dp,
+            refractionHeight = 9.dp,
+            dispersionStrength = 0.08f,
+            blurAmount = 10f,
+            contentAlignment = Alignment.Center,
+            modifier = modifier
+                .size(size)
+                .graphicsLayer {
+                    val w = size.toPx().coerceAtLeast(1f)
+                    val p = interactiveHighlight.pressProgress
+                    val baseScale = 1f + 0.08f * p
+                    val offset = interactiveHighlight.offset
+                    val maxOff = w * 0.6f
+                    translationX = maxOff * tanh(0.06f * offset.x / maxOff)
+                    translationY = maxOff * tanh(0.06f * offset.y / maxOff)
+                    val angle = atan2(offset.y, offset.x)
+                    val stretch = 0.08f * (abs(offset.x) + abs(offset.y)) / w
+                    scaleX = baseScale + stretch * abs(cos(angle))
+                    scaleY = baseScale + stretch * abs(sin(angle))
                 }
+                .then(interactiveHighlight.modifier)
+                .then(interactiveHighlight.gestureModifier)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    role = Role.Button,
+                    onClickLabel = contentDescription,
+                    onClick = onClick
+                )
+                .semantics { this.contentDescription = contentDescription }
+        ) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(iconSize)
             )
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                role = Role.Button,
-                onClickLabel = contentDescription,
-                onClick = onClick
+        }
+    } else {
+        Box(
+            modifier = modifier
+                .size(size)
+                .graphicsLayer {
+                    scaleX = fallbackScale
+                    scaleY = fallbackScale
+                }
+                .clip(CircleShape)
+                .background(bg)
+                .border(0.85.dp, palette.cardBorderBrush, CircleShape)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    role = Role.Button,
+                    onClickLabel = contentDescription,
+                    onClick = onClick
+                )
+                .semantics { this.contentDescription = contentDescription },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(iconSize)
             )
-            .semantics { this.contentDescription = contentDescription },
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            painter = painterResource(iconRes),
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier.size(iconSize)
-        )
+        }
     }
 }
 
 /**
- * Interactive Liquid Glass Search Bar with real optical lens refraction and animated focus ring.
+ * Interactive QWEA0 Liquid Glass Search Bar with real optical lens refraction and animated focus ring.
  */
 @Composable
 fun LiquidGlassSearchBar(
     query: String,
     onQueryChange: (String) -> Unit,
     placeholder: String,
-    backdrop: Backdrop,
+    backdrop: QweaBackdrop?,
     modifier: Modifier = Modifier,
     onSearchAction: (() -> Unit)? = null
 ) {
@@ -576,7 +472,17 @@ fun LiquidGlassSearchBar(
         label = "searchBorder"
     )
 
-    Row(
+    QweaGlassBox(
+        backdrop = backdrop,
+        isCapsule = true,
+        material = GlassMaterial.REGULAR,
+        tintColor = palette.surfaceGlass,
+        tintStrength = if (palette.isDark) 0.56f else 0.76f,
+        bevelWidth = 13.dp,
+        refractionHeight = 10.dp,
+        dispersionStrength = 0.08f,
+        blurAmount = 16f,
+        contentAlignment = Alignment.CenterStart,
         modifier = modifier
             .fillMaxWidth()
             .height(48.dp)
@@ -584,65 +490,60 @@ fun LiquidGlassSearchBar(
                 scaleX = focusScale
                 scaleY = focusScale
             }
-            .liquidGlassSurface(
-                backdrop = backdrop,
-                palette = palette,
-                shape = Capsule(),
-                blurRadius = 10.dp,
-                lensHeight = 12.dp,
-                lensAmount = 18.dp,
-                surfaceColor = palette.surfaceGlass,
-                shadowRadius = 10.dp
-            )
-            .border(1.dp, focusBorderColor, Capsule())
-            .padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .border(1.dp, focusBorderColor, QweaCapsuleShape)
     ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_search),
-            contentDescription = null,
-            tint = if (focused) palette.accentBlue else palette.textSecondary,
-            modifier = Modifier.size(18.dp)
-        )
-        Spacer(Modifier.width(10.dp))
-        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (query.isEmpty()) {
-                Text(
-                    text = placeholder,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = palette.textTertiary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            BasicTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = palette.textPrimary),
-                cursorBrush = SolidColor(palette.accentBlue),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { onSearchAction?.invoke() }),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onFocusChanged { focused = it.isFocused }
-            )
-        }
-        AnimatedVisibility(
-            visible = query.isNotEmpty(),
-            enter = fadeIn(tween(150)) + scaleIn(spring(stiffness = Spring.StiffnessMedium)),
-            exit = fadeOut(tween(120)) + scaleOut()
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                painter = painterResource(R.drawable.ic_close),
-                contentDescription = "Clear search",
-                tint = palette.textSecondary,
-                modifier = Modifier
-                    .size(20.dp)
-                    .clip(CircleShape)
-                    .clickable { onQueryChange("") }
-                    .padding(2.dp)
+                painter = painterResource(R.drawable.ic_search),
+                contentDescription = null,
+                tint = if (focused) palette.accentBlue else palette.textSecondary,
+                modifier = Modifier.size(18.dp)
             )
+            Spacer(Modifier.width(10.dp))
+            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                if (query.isEmpty()) {
+                    Text(
+                        text = placeholder,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = palette.textTertiary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = palette.textPrimary),
+                    cursorBrush = SolidColor(palette.accentBlue),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { onSearchAction?.invoke() }),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { focused = it.isFocused }
+                )
+            }
+            AnimatedVisibility(
+                visible = query.isNotEmpty(),
+                enter = fadeIn(tween(150)) + scaleIn(spring(stiffness = Spring.StiffnessMedium)),
+                exit = fadeOut(tween(120)) + scaleOut()
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_close),
+                    contentDescription = "Clear search",
+                    tint = palette.textSecondary,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .clickable { onQueryChange("") }
+                        .padding(2.dp)
+                )
+            }
         }
     }
 }
@@ -693,13 +594,13 @@ fun GlassAvatar(
 }
 
 /**
- * Floating iOS-26 Liquid Glass Bottom Navigation Bar backed by Kyant0/AndroidLiquidGlass
- * `LiquidBottomTabs` (spring-damped jelly pill with drag scrubbing and chromatic dispersion).
+ * Floating iOS-26 Liquid Glass Bottom Navigation Bar backed by QWEA0/Liquid-Glass-Android
+ * (outer QWEA0 capsule + sliding magnifying QWEA0 CLEAR droplet pill).
  */
 @Composable
 fun LiquidGlassBottomNav(
     selectedTab: DialerTab,
-    backdrop: Backdrop,
+    backdrop: QweaBackdrop?,
     onSelectTab: (DialerTab) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -779,8 +680,7 @@ fun LiquidGlassBottomNav(
 }
 
 /**
- * In-window Liquid Glass Dialog that renders inside the root Activity window so Kyant0
- * Backdrop genuinely blurs & refracts the live app behind the modal with spring animation!
+ * In-window QWEA0 Liquid Glass Dialog rendered inside the root Activity window.
  */
 @Composable
 fun GlassDialogFrame(
@@ -790,9 +690,9 @@ fun GlassDialogFrame(
 ) {
     val modalHost = LocalGlassModalHost.current
     val palette = LocalDialerGlass.current
-    val currentTitle by androidx.compose.runtime.rememberUpdatedState(title)
-    val currentOnDismiss by androidx.compose.runtime.rememberUpdatedState(onDismiss)
-    val currentContent by androidx.compose.runtime.rememberUpdatedState(content)
+    val currentTitle by rememberUpdatedState(title)
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
+    val currentContent by rememberUpdatedState(content)
 
     if (modalHost != null) {
         val owner = remember { Any() }
@@ -807,7 +707,6 @@ fun GlassDialogFrame(
             }
         }
     } else {
-        // Fallback when used standalone (e.g. previews)
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -843,23 +742,31 @@ fun GlassDialogFrame(
 @Composable
 internal fun GlassModalCardBody(
     title: String,
-    backdrop: Backdrop,
+    backdrop: QweaBackdrop?,
     content: @Composable () -> Unit
 ) {
     val palette = LocalDialerGlass.current
-    Box(
+    QweaGlassBox(
+        backdrop = backdrop,
+        cornerRadius = 30.dp,
+        material = GlassMaterial.REGULAR,
+        tintColor = palette.surfaceGlassStrong,
+        tintStrength = if (palette.isDark) 0.72f else 0.86f,
+        bevelWidth = 18.dp,
+        refractionHeight = 14.dp,
+        dispersionStrength = 0.12f,
+        blurAmount = 22f,
+        edgeHighlightOpacity = 0.92f,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 24.dp)
-            .liquidGlassModal(backdrop = backdrop, palette = palette, cornerRadius = 30.dp)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = {}
             )
-            .padding(22.dp)
     ) {
-        Column {
+        Column(modifier = Modifier.padding(22.dp)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleLarge,
@@ -872,7 +779,7 @@ internal fun GlassModalCardBody(
 }
 
 /**
- * Floating Liquid Glass live banner (used for ongoing call return-to-call bar & incoming previews).
+ * Floating QWEA0 Liquid Glass live banner (ongoing call return-to-call bar).
  */
 @Composable
 fun LiquidGlassBannerHost(
@@ -881,7 +788,7 @@ fun LiquidGlassBannerHost(
     subtitle: String,
     accentColor: Color,
     iconRes: Int,
-    backdrop: Backdrop,
+    backdrop: QweaBackdrop?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -898,62 +805,66 @@ fun LiquidGlassBannerHost(
         exit = fadeOut(tween(180)) + slideOutVertically(tween(200)) { -it },
         modifier = modifier
     ) {
-        Row(
+        QweaGlassBox(
+            backdrop = backdrop,
+            isCapsule = true,
+            material = GlassMaterial.REGULAR,
+            tintColor = accentColor,
+            tintStrength = 0.24f,
+            bevelWidth = 16.dp,
+            refractionHeight = 12.dp,
+            dispersionStrength = 0.12f,
+            blurAmount = 18f,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 6.dp)
-                .liquidGlassSurface(
-                    backdrop = backdrop,
-                    shape = Capsule(),
-                    blurRadius = 14.dp,
-                    lensHeight = 16.dp,
-                    lensAmount = 22.dp,
-                    tintColor = accentColor.copy(alpha = 0.18f),
-                    surfaceColor = if (LocalDialerGlass.current.isDark) Color(0x99121B2B) else Color(0xBFFFFFFF),
-                    shadowRadius = 16.dp
-                )
                 .clickable(onClick = onClick)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
+            Row(
                 modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(accentColor.copy(alpha = 0.90f)),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    painter = painterResource(iconRes),
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp)
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(accentColor.copy(alpha = 0.90f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(iconRes),
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = LocalDialerGlass.current.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = LocalDialerGlass.current.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(9.dp)
+                        .alpha(dotAlpha)
+                        .clip(CircleShape)
+                        .background(accentColor)
                 )
             }
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = LocalDialerGlass.current.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = LocalDialerGlass.current.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .size(9.dp)
-                    .alpha(dotAlpha)
-                    .clip(CircleShape)
-                    .background(accentColor)
-            )
         }
     }
 }
@@ -961,7 +872,7 @@ fun LiquidGlassBannerHost(
 @Composable
 fun GlassToastHost(
     message: String?,
-    backdrop: Backdrop,
+    backdrop: QweaBackdrop?,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalDialerGlass.current
@@ -974,27 +885,25 @@ fun GlassToastHost(
         exit = fadeOut(tween(150)) + scaleOut(tween(160), targetScale = 0.92f) + slideOutVertically(tween(180)) { it / 2 },
         modifier = modifier
     ) {
-        Box(
-            modifier = Modifier
-                .padding(horizontal = 24.dp)
-                .liquidGlassSurface(
-                    backdrop = backdrop,
-                    palette = palette,
-                    shape = Capsule(),
-                    blurRadius = 14.dp,
-                    lensHeight = 14.dp,
-                    lensAmount = 22.dp,
-                    surfaceColor = palette.surfaceGlassStrong,
-                    shadowRadius = 16.dp
-                )
-                .padding(horizontal = 22.dp, vertical = 12.dp)
+        QweaGlassBox(
+            backdrop = backdrop,
+            isCapsule = true,
+            material = GlassMaterial.REGULAR,
+            tintColor = palette.surfaceGlassStrong,
+            tintStrength = if (palette.isDark) 0.74f else 0.88f,
+            bevelWidth = 14.dp,
+            refractionHeight = 10.dp,
+            dispersionStrength = 0.10f,
+            blurAmount = 18f,
+            modifier = Modifier.padding(horizontal = 24.dp)
         ) {
             Text(
                 text = message.orEmpty(),
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = palette.textPrimary,
                 maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp)
             )
         }
     }
@@ -1003,7 +912,7 @@ fun GlassToastHost(
 @Composable
 fun ScreenHeader(
     title: String,
-    backdrop: Backdrop,
+    backdrop: QweaBackdrop?,
     trailingActionIcon: Int? = null,
     trailingContentDescription: String = "",
     onTrailingClick: (() -> Unit)? = null,
@@ -1080,10 +989,10 @@ fun PillActionButton(
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(Capsule())
+            .clip(QweaCapsuleShape)
             .background(bg)
             .then(
-                if (!filled) Modifier.border(0.9.dp, palette.cardBorderBrush, Capsule()) else Modifier
+                if (!filled) Modifier.border(0.9.dp, palette.cardBorderBrush, QweaCapsuleShape) else Modifier
             )
             .clickable(
                 interactionSource = interactionSource,
@@ -1110,5 +1019,138 @@ fun PillActionButton(
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
             maxLines = 1
         )
+    }
+}
+
+/**
+ * QWEA0 Liquid Glass slide-to-confirm track (used by Confirm Outgoing Call dialog).
+ */
+@Composable
+fun SlideToCallTrack(
+    backdrop: QweaBackdrop?,
+    onConfirmed: () -> Unit,
+    modifier: Modifier = Modifier,
+    promptLabel: String = "Slide to call"
+) {
+    val palette = LocalDialerGlass.current
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    var dragPx by remember { mutableFloatStateOf(0f) }
+    var triggeredHaptic by remember { mutableStateOf(false) }
+
+    val animInf = rememberInfiniteTransition(label = "slideConfirm")
+    val chevronPhase by animInf.animateFloat(
+        initialValue = 0f,
+        targetValue = 3f,
+        animationSpec = infiniteRepeatable(tween(1200, easing = LinearEasing), RepeatMode.Restart),
+        label = "chevronPhase"
+    )
+    val breath by animInf.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1100, easing = EaseInOutSine), RepeatMode.Reverse),
+        label = "thumbBreath"
+    )
+    val cleanLabel = promptLabel.replace("›", "").trim()
+
+    BoxWithConstraints(
+        modifier = modifier.height(66.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        val thumbPx = with(density) { 54.dp.toPx() }
+        val padPx = with(density) { 6.dp.toPx() }
+        val maxPx = (constraints.maxWidth.toFloat() - thumbPx - padPx * 2f).coerceAtLeast(1f)
+        val animatedDrag by animateFloatAsState(
+            targetValue = dragPx,
+            animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.72f),
+            label = "confirmDrag"
+        )
+        val progress = (animatedDrag / maxPx).coerceIn(0f, 1f)
+
+        QweaGlassBox(
+            backdrop = backdrop,
+            isCapsule = true,
+            material = GlassMaterial.CLEAR,
+            tintColor = palette.accentGreen,
+            tintStrength = 0.22f + progress * 0.36f,
+            bevelWidth = 14.dp,
+            refractionHeight = 10.dp,
+            dispersionStrength = 0.14f,
+            blurAmount = 12f,
+            contentAlignment = Alignment.CenterStart,
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 58.dp, end = 12.dp)
+                    .graphicsLayer { alpha = (1f - progress * 1.45f).coerceIn(0f, 1f) },
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = cleanLabel,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = palette.textPrimary
+                )
+                Spacer(Modifier.width(5.dp))
+                repeat(3) { idx ->
+                    val dist = abs(chevronPhase - idx).coerceAtMost(3f - abs(chevronPhase - idx))
+                    val cAlpha = (1f - dist * 0.65f).coerceIn(0.28f, 1f)
+                    Text(
+                        text = "›",
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.accentGreen.copy(alpha = cAlpha)
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .padding(start = 6.dp)
+                    .offset { IntOffset((animatedDrag + (if (dragPx == 0f) breath * 4f else 0f)).roundToInt(), 0) }
+                    .size(54.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.linearGradient(
+                            listOf(Color(0xFF42E87A), Color(0xFF1CB853))
+                        )
+                    )
+                    .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+                    .pointerInput(maxPx) {
+                        detectHorizontalDragGestures(
+                            onDragEnd = {
+                                if (dragPx >= maxPx * 0.72f) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onConfirmed()
+                                }
+                                dragPx = 0f
+                                triggeredHaptic = false
+                            },
+                            onDragCancel = {
+                                dragPx = 0f
+                                triggeredHaptic = false
+                            },
+                            onHorizontalDrag = { _, amt ->
+                                dragPx = (dragPx + amt).coerceIn(0f, maxPx)
+                                if (dragPx >= maxPx * 0.72f && !triggeredHaptic) {
+                                    triggeredHaptic = true
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                }
+                            }
+                        )
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_phone),
+                    contentDescription = "Slide to call",
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
     }
 }

@@ -31,7 +31,7 @@ import com.my.dialer.ui.components.LiquidGlassIconButton
 import com.my.dialer.ui.components.LiquidGlassSearchBar
 import com.my.dialer.ui.theme.LocalDialerGlass
 import com.my.dialer.ui.viewmodel.DialerUiState
-import com.kyant.backdrop.Backdrop
+import com.my.dialer.ui.components.liquid.QweaBackdrop
 
 /**
  * Dedicated Liquid Glass Search interface searching Contacts, Recents, and T9 digits simultaneously.
@@ -39,7 +39,7 @@ import com.kyant.backdrop.Backdrop
 @Composable
 fun SearchScreen(
     state: DialerUiState,
-    backdrop: Backdrop,
+    backdrop: QweaBackdrop?,
     onQueryChange: (String) -> Unit,
     onClose: () -> Unit,
     onCall: (name: String, phone: String, photoUri: String?) -> Unit,

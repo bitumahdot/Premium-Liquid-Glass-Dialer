@@ -43,13 +43,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.my.dialer.R
 import com.my.dialer.data.DialerFormatter
 import com.my.dialer.data.DialerTab
 import com.my.dialer.telecom.DialerInCallService
-import com.my.dialer.ui.components.AmbientLiquidBackdrop
 import com.my.dialer.ui.components.GlassAvatar
 import com.my.dialer.ui.components.GlassDialogFrame
 import com.my.dialer.ui.components.GlassModalHost
@@ -58,19 +55,23 @@ import com.my.dialer.ui.components.LiquidGlassBannerHost
 import com.my.dialer.ui.components.LiquidGlassBottomNav
 import com.my.dialer.ui.components.LocalGlassModalHost
 import com.my.dialer.ui.components.PillActionButton
+import com.my.dialer.ui.components.SlideToCallTrack
+import com.my.dialer.ui.components.liquid.LocalQweaBackdrop
+import com.my.dialer.ui.components.liquid.QweaBackdrop
 import com.my.dialer.ui.theme.LocalDialerGlass
 import com.my.dialer.ui.viewmodel.DialerUiState
 import com.my.dialer.ui.viewmodel.DialerViewModel
 
 /**
- * High-FPS iOS 26 Root Scaffold with zero-cycle GPU-cached Kyant0 Backdrop:
- *   Layer 0: bgBackdrop -> static GPU-cached aurora / wallpaper (sampled directly by Tab Bar,
- *                          Keypad keys, Search bar, Header pills, Toasts, and Modals -> locked 60/120fps!).
+ * High-FPS iOS 26 Root Scaffold backed entirely by QWEA0/Liquid-Glass-Android v2.0.11.
+ * The aurora/wallpaper backdrop lives in a sibling Android View strictly underneath the
+ * ComposeView so every LiquidGlassView surface refracts real pixels with zero recursion.
  */
 @Composable
 fun MainDialerScaffold(
     state: DialerUiState,
     viewModel: DialerViewModel,
+    qweaBackdrop: QweaBackdrop,
     onRequestPermissions: () -> Unit,
     onRequestDefaultDialer: () -> Unit,
     onOpenOverlayPermission: () -> Unit,
@@ -97,7 +98,7 @@ fun MainDialerScaffold(
     onPreviewRingtone: () -> Unit,
     onStopRingtonePreview: () -> Unit
 ) {
-    val bgBackdrop = rememberLayerBackdrop()
+    val bgBackdrop = qweaBackdrop
     val modalHost = remember { GlassModalHost() }
     val palette = LocalDialerGlass.current
     val activeCall by DialerInCallService.activeCall.collectAsState()
@@ -117,17 +118,11 @@ fun MainDialerScaffold(
         }
     }
 
-    CompositionLocalProvider(LocalGlassModalHost provides modalHost) {
+    CompositionLocalProvider(
+        LocalGlassModalHost provides modalHost,
+        LocalQweaBackdrop provides qweaBackdrop
+    ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            // LAYER 0: GPU-cached iOS 26 Aurora / Custom Wallpaper
-            AmbientLiquidBackdrop(
-                customBgUri = state.appBgUri,
-                isVideo = state.appBgIsVideo,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .layerBackdrop(bgBackdrop)
-            )
-
             // LAYER 1: Active Tab Screen — zero-jank directional slide + fade
             AnimatedContent(
                 targetState = state.selectedTab,
@@ -358,10 +353,10 @@ fun MainDialerScaffold(
                             color = palette.textSecondary
                         )
                         Spacer(Modifier.height(18.dp))
-                        SlideToAnswerTrack(
+                        SlideToCallTrack(
                             backdrop = bgBackdrop,
                             promptLabel = "Slide to call ››",
-                            onAnswered = {
+                            onConfirmed = {
                                 viewModel.dismissConfirmCall()
                                 onConfirmCallNow(target.displayName(), target.phone, target.photoUri)
                             },

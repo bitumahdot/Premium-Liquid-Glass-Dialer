@@ -47,7 +47,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kyant.backdrop.Backdrop
+import com.my.dialer.ui.components.liquid.QweaBackdrop
 import com.my.dialer.R
 import com.my.dialer.data.ContactDetailTarget
 import com.my.dialer.data.ContactItem
@@ -67,7 +67,7 @@ import com.my.dialer.ui.viewmodel.DialerUiState
 @Composable
 fun FavoritesScreen(
     state: DialerUiState,
-    backdrop: Backdrop,
+    backdrop: QweaBackdrop?,
     onCall: (name: String, phone: String, photoUri: String?) -> Unit,
     onMessage: (String) -> Unit,
     onShare: (name: String, phone: String) -> Unit,

@@ -50,8 +50,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.kyant.backdrop.Backdrop
-import com.kyant.shapes.Capsule
+import com.my.dialer.ui.components.liquid.QweaBackdrop
+import com.my.dialer.ui.components.liquid.QweaCapsuleShape
 import com.my.dialer.R
 import com.my.dialer.data.CallLogItem
 import com.my.dialer.data.CallType
@@ -72,7 +72,7 @@ import com.my.dialer.ui.viewmodel.DialerUiState
 @Composable
 fun RecentsScreen(
     state: DialerUiState,
-    backdrop: Backdrop,
+    backdrop: QweaBackdrop?,
     onSelectFilter: (RecentsFilter) -> Unit,
     onRequestPermission: () -> Unit,
     onOpenSearch: () -> Unit,
@@ -112,9 +112,9 @@ fun RecentsScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 4.dp)
                 .height(38.dp)
-                .clip(Capsule())
+                .clip(QweaCapsuleShape)
                 .background(if (palette.isDark) Color(0x521C2536) else Color(0x1E0F172A))
-                .border(0.6.dp, palette.divider, Capsule())
+                .border(0.6.dp, palette.divider, QweaCapsuleShape)
                 .padding(3.dp)
         ) {
             val segW = maxWidth / filters.size
@@ -128,7 +128,7 @@ fun RecentsScreen(
                     .offset(x = thumbX)
                     .width(segW)
                     .fillMaxHeight()
-                    .clip(Capsule())
+                    .clip(QweaCapsuleShape)
                     .background(if (palette.isDark) Color(0x5CFFFFFF) else Color.White)
             )
             Row(modifier = Modifier.fillMaxSize()) {
@@ -143,7 +143,7 @@ fun RecentsScreen(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .clip(Capsule())
+                            .clip(QweaCapsuleShape)
                             .clickable(interactionSource = null, indication = null) {
                                 onSelectFilter(filter)
                             },

@@ -608,6 +608,53 @@ object FloatingCallPopupManager {
         }
     }
 
+    fun setReverseTakeoverAlpha(alpha: Float) {
+        val v = popupView ?: return
+        val card = v.findViewById<View>(R.id.floatingPopupGlass) ?: v
+        card.alpha = alpha.coerceIn(0f, 1f)
+    }
+
+    fun finalizeReverseTakeoverInteractive() {
+        val v = popupView ?: return
+        val card = v.findViewById<View>(R.id.floatingPopupGlass) ?: v
+        card.alpha = 1f
+        v.findViewById<View>(R.id.floatingPopupBody)?.isEnabled = true
+        v.findViewById<View>(R.id.btnFloatAnswer)?.isEnabled = true
+        v.findViewById<View>(R.id.btnFloatDecline)?.isEnabled = true
+        actionHandled = false
+        getCurrentLivePopupScreenRect()
+    }
+
+    fun showImmediateForReverseTakeover(
+        c: Context,
+        sessionId: Long,
+        name: String,
+        number: String,
+        photoUri: String?,
+        initialAlpha: Float = 1f
+    ): Boolean {
+        if (!canShowOverlay(c) || !DialerInCallService.isIncomingRingingActive() || DialerInCallService.isDeviceLockedOrScreenOff(c)) {
+            return false
+        }
+        val ok = attachPopupInternal(c, sessionId, name, number, photoUri, preview = false)
+        if (ok) {
+            setReverseTakeoverAlpha(initialAlpha)
+            if (initialAlpha < 0.99f) {
+                popupView?.let { v ->
+                    v.findViewById<View>(R.id.floatingPopupBody)?.isEnabled = true
+                    v.findViewById<View>(R.id.btnFloatAnswer)?.isEnabled = false
+                    v.findViewById<View>(R.id.btnFloatDecline)?.isEnabled = false
+                }
+            }
+        }
+        return ok
+    }
+
+    fun dismissImmediate(reason: String, force: Boolean = false) {
+        CallPresentationCoordinator.logEvent("POPUP_DISMISS", reason)
+        dismissImmediate(force)
+    }
+
     fun dismissImmediate(force: Boolean = false) {
         if (!force && isExitAnimationRunning()) return
         showGeneration++
